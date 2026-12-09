@@ -1,3 +1,4 @@
+vaijunto/src/Server/Consorcio$ResultadoValidacaoFinanceira.class
 vaijunto/src/model/corrida$EstadoCancelamento.class
 vaijunto/src/Server/Consorcio$SolicitacaoReserva.class
 vaijunto/src/Blockchain/ContratoVAIJUNTO.class
@@ -18,6 +19,7 @@ vaijunto/src/Blockchain/ContratoVAIJUNTO$52.class
 vaijunto/src/Blockchain/ContratoVAIJUNTO$92.class
 vaijunto/src/Blockchain/ContratoVAIJUNTO$ReservaFinanceiraCanceladaEventResponse.class
 vaijunto/src/Blockchain/ContratoVAIJUNTO$44.class
+vaijunto/src/Server/Consorcio$3.class
 vaijunto/src/Server/Consorcio$SolicitacaoTransacao.class
 vaijunto/src/Server/Consorcio$CaminhoEncontrado.class
 vaijunto/src/Blockchain/ContratoVAIJUNTO$104.class
@@ -106,6 +108,7 @@ vaijunto/src/Blockchain/ContratoVAIJUNTO$56.class
 vaijunto/src/Blockchain/ContratoVAIJUNTO$50.class
 vaijunto/src/Blockchain/ContratoVAIJUNTO$60.class
 vaijunto/src/Server/Consorcio$2.class
+vaijunto/src/Blockchain/ServicoBlockchain$EstadoConsultaTransacao.class
 vaijunto/src/Blockchain/ContratoVAIJUNTO$26.class
 vaijunto/src/Blockchain/ContratoVAIJUNTO$20.class
 vaijunto/src/Blockchain/ContratoVAIJUNTO$66.class

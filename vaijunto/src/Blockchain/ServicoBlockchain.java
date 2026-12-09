@@ -35,6 +35,11 @@ import org.web3j.protocol.exceptions.TransactionException;
 import vaijunto.src.model.cliente;
 
 public class ServicoBlockchain implements AutoCloseable {
+    public enum EstadoConsultaTransacao {
+        CONFIRMADA,
+        REJEITADA,
+        PENDENTE
+    }    
 
     private static final String CAMINHO_CARTEIRA =
             "wallets/UTC--2026-12-07T21-19-04.607019661Z--1447cdec74a1a3699741148ecfc78c229aab6cec.json";
@@ -1161,6 +1166,35 @@ public class ServicoBlockchain implements AutoCloseable {
     
         return resposta.getTransactionReceipt();
     }
+
+    public EstadoConsultaTransacao consultarEstadoTransacao(
+            String hash
+    ) throws IOException {
+    
+        if (hash == null || hash.isBlank()) {
+            throw new IllegalArgumentException(
+                    "Hash da transacao invalido."
+            );
+        }
+    
+        Optional<TransactionReceipt> recibo =
+                consultarReciboTransacao(hash);
+    
+        // Ainda não existe recibo disponível.
+        if (recibo.isEmpty()) {
+            return EstadoConsultaTransacao.PENDENTE;
+        }
+    
+        // A transação foi incluída, mas sua execução falhou.
+        if (!recibo.get().isStatusOK()) {
+            return EstadoConsultaTransacao.REJEITADA;
+        }
+    
+        // A transação foi executada com sucesso.
+        return EstadoConsultaTransacao.CONFIRMADA;
+    }
+    
+    
 
     // FINANCIAR GAS DE UMA CARTEIRA INDIVIDUAL
     /*Envia moeda nativa da carteira administrativa para a carteira de um usuário pagar as taxas de gas.

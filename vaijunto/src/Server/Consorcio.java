@@ -6,6 +6,7 @@ import com.sun.net.httpserver.HttpServer;
 import com.google.gson.reflect.TypeToken;
 
 import vaijunto.src.model.*;
+import vaijunto.src.Blockchain.*;
 
 import java.io.IOException;
 import java.io.OutputStream;
@@ -119,7 +120,7 @@ public final class Consorcio {
     private record CaminhoEncontrado(
         List<TrechoDisponivel> trechos,
         List<String> paradas) {}
-    
+
     // Representa a solicitação de uma reserva de corrida
     private record SolicitacaoReserva(
             String passageiro,
@@ -158,6 +159,12 @@ public final class Consorcio {
 
     private record RespostaReserva(String resposta) {}
 
+    private enum ResultadoValidacaoFinanceira {
+        CONFIRMADA,
+        AUSENTE,
+        INCONSISTENTE
+    }
+
     private record SolicitacaoTransacao(
         String transacaoId,
         String passageiro,
@@ -188,6 +195,8 @@ public final class Consorcio {
         if (snapshot != null && snapshot.reservasCompostas != null) {
             reservasCompostas.putAll(snapshot.reservasCompostas);
         }
+
+        servicosServidor.configurarReservasCompostas(reservasCompostas);
 
         // InetSocketAddress representa a porta em que o servidor vai escutar.
         HttpServer servidor = HttpServer.create(new InetSocketAddress(portaRest), 0); 
@@ -235,6 +244,10 @@ public final class Consorcio {
         sincronizador.scheduleWithFixedDelay(
                 servicosServidor::reconciliarCorridasBlockchain,
                 10, 30, TimeUnit.SECONDS);
+
+        sincronizador.scheduleWithFixedDelay(
+            this::reconciliarReservasCompostas,
+            15, 30, TimeUnit.SECONDS);
 
         System.out.println("REST de " + empresa + " na porta " + portaRest);
     }
@@ -534,6 +547,578 @@ public final class Consorcio {
         }
     }
 
+    private void reconciliarReservasCompostas() {
+    
+        if (reservasCompostas.isEmpty()) {
+            return;
+        }
+    
+        // Evita executar a reconciliação sem uma empresa configurada.
+        if (empresa == null) {
+            System.err.println(
+                    "Não é possível reconciliar reservas: empresa não configurada."
+            );
+            return;
+        }
+    
+        // Cria uma cópia para evitar problemas caso o mapa seja atualizado
+        // durante o processamento.
+        List<ReservaComposta> pendentes =
+                new ArrayList<>(reservasCompostas.values());
+    
+        boolean existemPendentes = pendentes.stream().anyMatch(reserva ->
+                switch (reserva.estado()) {
+                    case "PREPARADA",
+                        "FINANCEIRO_DESCONHECIDO",
+                        "FINANCEIRO_CONFIRMADO",
+                        "COMMIT_PENDENTE",
+                        "ABORT_PENDENTE",
+                        "HISTORICO_PENDENTE" -> true;
+                    default -> false;
+                }
+        );
+    
+        if (!existemPendentes) {
+            return;
+        }
+    
+        ServicoBlockchain blockchain;
+    
+        try {
+            blockchain = servicosServidor.criarBlockchain();
+    
+        } catch (Exception e) {
+            System.err.println(
+                    "Falha ao iniciar blockchain para reconciliar reservas: "
+                    + e.getMessage()
+            );
+            return;
+        }
+    
+        try (blockchain) {
+    
+            for (ReservaComposta reserva : pendentes) {
+    
+                try {
+    
+                    switch (reserva.estado()) {
+    
+                        case "PREPARADA":
+                        case "FINANCEIRO_DESCONHECIDO":
+                            reconciliarEstadoFinanceiro(blockchain, reserva);
+                            break;
+    
+                        case "FINANCEIRO_CONFIRMADO":
+                        case "COMMIT_PENDENTE":
+                            reconciliarCommit(reserva);
+                            break;
+                        
+                        case "ABORT_PENDENTE":
+                            reconciliarAbort(reserva);
+                            break;
+                        
+                        case "HISTORICO_PENDENTE":
+                            reconciliarHistorico(reserva);
+                            break;
+    
+                        default:
+                            System.err.println(
+                                    "Estado desconhecido na reserva "
+                                    + reserva.transacaoId() + ": "
+                                    + reserva.estado()
+                            );
+                    }
+    
+                } catch (Exception e) {
+    
+                    System.err.println(
+                            "Falha ao reconciliar reserva "
+                            + reserva.transacaoId() + ": "
+                            + e.getMessage()
+                    );
+                }
+            }
+    
+        } catch (Exception e) {
+    
+            System.err.println(
+                    "Falha ao fechar serviço blockchain: "
+                    + e.getMessage()
+            );
+        }
+    }
+
+
+    private ResultadoValidacaoFinanceira validarReservaFinanceira(
+            ServicoBlockchain blockchain,
+            ReservaComposta reserva
+    ) throws Exception {
+    
+        // 1. Recupera o passageiro local.
+        String idLocalPassageiro =
+                identificadorGlobal.obterIdLocal(reserva.passageiro());
+    
+        var passageiroLocal =
+                servicosServidor.obterClienteLocal(idLocalPassageiro);
+    
+        if (passageiroLocal == null) {
+            return ResultadoValidacaoFinanceira.INCONSISTENTE;
+        }
+    
+        // 2. Carrega a carteira registrada para esse passageiro.
+        var carteiraPassageiro =
+                GerenciadorCarteiras.carregar(passageiroLocal);
+    
+        String enderecoPassageiro =
+                carteiraPassageiro.getAddress();
+    
+        // 3. Consulta a reserva na blockchain.
+        var dadosReserva =
+                blockchain.consultarReservaFinanceira(reserva.transacaoId());
+    
+        // A reserva ainda não foi encontrada.
+        if (!Boolean.TRUE.equals(dadosReserva.component4())) {
+            return ResultadoValidacaoFinanceira.AUSENTE;
+        }
+    
+        // 4. Confere o proprietário da reserva.
+        if (!enderecoPassageiro.equalsIgnoreCase(
+                dadosReserva.component1())) {
+    
+            return ResultadoValidacaoFinanceira.INCONSISTENTE;
+        }
+    
+        // 5. Confere a quantidade de trechos.
+        if (!dadosReserva.component3().equals(
+                java.math.BigInteger.valueOf(reserva.etapas().size()))) {
+    
+            return ResultadoValidacaoFinanceira.INCONSISTENTE;
+        }
+    
+        java.math.BigInteger valorTotalEsperado =
+                java.math.BigInteger.ZERO;
+    
+        // 6. Confere individualmente cada trecho.
+        for (int i = 0; i < reserva.etapas().size(); i++) {
+    
+            TrechoDisponivel etapa = reserva.etapas().get(i);
+    
+            String idCorrida = etapa.detalhes().id();
+    
+            // Identificador da corrida armazenado na blockchain.
+            byte[] idCorridaHash =
+                    org.web3j.crypto.Hash.sha3(
+                            idCorrida.getBytes(
+                                    java.nio.charset.StandardCharsets.UTF_8
+                            )
+                    );
+    
+            var dadosTrecho =
+                    blockchain.consultarTrechoFinanceiro(
+                            reserva.transacaoId(),
+                            java.math.BigInteger.valueOf(i)
+                    );
+    
+            // 6.1. Confere o identificador da corrida.
+            if (!java.util.Arrays.equals(
+                    idCorridaHash,
+                    dadosTrecho.component1())) {
+    
+                return ResultadoValidacaoFinanceira.INCONSISTENTE;
+            }
+    
+            // 6.2. Confere a carteira do motorista.
+            String carteiraMotorista =
+                    blockchain.consultarCarteiraMotoristaDaCorrida(
+                            idCorrida
+                    );
+    
+            if (!carteiraMotorista.equalsIgnoreCase(
+                    dadosTrecho.component2())) {
+    
+                return ResultadoValidacaoFinanceira.INCONSISTENTE;
+            }
+    
+            // 6.3. Confere o valor reservado.
+            var dadosCorrida =
+                    blockchain.consultarCorrida(idCorrida);
+    
+            java.math.BigInteger valorEsperado =
+                    dadosCorrida.getValue7();
+    
+            if (!valorEsperado.equals(dadosTrecho.component3())) {
+                return ResultadoValidacaoFinanceira.INCONSISTENTE;
+            }
+    
+            // 6.4. Confere o estado financeiro do trecho.
+            int estadoFinanceiro =
+                    dadosTrecho.component4().intValueExact();
+    
+            if (estadoFinanceiro < 0 || estadoFinanceiro > 2) {
+                return ResultadoValidacaoFinanceira.INCONSISTENTE;
+            }
+    
+            valorTotalEsperado =
+                    valorTotalEsperado.add(valorEsperado);
+        }
+    
+        // 7. Confere o valor total da reserva.
+        if (!valorTotalEsperado.equals(dadosReserva.component2())) {
+            return ResultadoValidacaoFinanceira.INCONSISTENTE;
+        }
+    
+        return ResultadoValidacaoFinanceira.CONFIRMADA;
+    }
+
+    private void reconciliarEstadoFinanceiro(
+            ServicoBlockchain blockchain,
+            ReservaComposta reserva
+    ) throws Exception {
+    
+        // 1. Primeiro consultamos o estado diretamente na blockchain.
+        ResultadoValidacaoFinanceira resultado =
+                validarReservaFinanceira(blockchain, reserva);
+    
+        switch (resultado) {
+    
+            case CONFIRMADA:
+    
+                ReservaComposta confirmada = new ReservaComposta(
+                        reserva.idComposta(),
+                        reserva.transacaoId(),
+                        reserva.passageiro(),
+                        reserva.etapas(),
+                        new ArrayList<>(reserva.etapasConfirmadas()),
+                        "FINANCEIRO_CONFIRMADO",
+                        reserva.hashTransacaoBlockchain()
+                );
+    
+                if (!persistirEstadoReserva(confirmada)) {
+                    reservasCompostas.put(reserva.idComposta(), reserva);
+                    System.err.println(
+                            "Falha ao persistir FINANCEIRO_CONFIRMADO: "
+                            + reserva.transacaoId()
+                    );
+                }
+    
+                return;
+    
+            case INCONSISTENTE:
+    
+                ReservaComposta inconsistente = new ReservaComposta(
+                        reserva.idComposta(),
+                        reserva.transacaoId(),
+                        reserva.passageiro(),
+                        reserva.etapas(),
+                        new ArrayList<>(reserva.etapasConfirmadas()),
+                        "FINANCEIRO_INCONSISTENTE",
+                        reserva.hashTransacaoBlockchain()
+                );
+    
+                if (!persistirEstadoReserva(inconsistente)) {
+                    reservasCompostas.put(reserva.idComposta(), reserva);
+                }
+    
+                System.err.println(
+                        "Dados financeiros inconsistentes: "
+                        + reserva.transacaoId()
+                );
+    
+                return;
+    
+            case AUSENTE:
+                // Continua a investigação abaixo.
+                break;
+        }
+    
+        // 2. Sem hash, não temos como consultar o recibo.
+        if (reserva.hashTransacaoBlockchain() == null
+                || reserva.hashTransacaoBlockchain().isBlank()) {
+    
+            System.out.println(
+                    "Reserva ainda não encontrada e sem hash disponível: "
+                    + reserva.transacaoId()
+            );
+    
+            return;
+        }
+    
+        // 3. Consultamos o recibo quando a reserva não foi encontrada.
+        ServicoBlockchain.EstadoConsultaTransacao estado =
+                blockchain.consultarEstadoTransacao(
+                        reserva.hashTransacaoBlockchain()
+                );
+    
+        switch (estado) {
+    
+            case PENDENTE:
+    
+                System.out.println(
+                        "Transação ainda pendente: "
+                        + reserva.transacaoId()
+                );
+    
+                return;
+    
+            case REJEITADA:
+    
+                reconciliarTransacaoRejeitada(reserva);
+                return;
+    
+            case CONFIRMADA:
+    
+                // O recibo indica sucesso, mas a reserva não foi encontrada.
+                // Não podemos executar ABORT automaticamente.
+                ReservaComposta inconsistente = new ReservaComposta(
+                        reserva.idComposta(),
+                        reserva.transacaoId(),
+                        reserva.passageiro(),
+                        reserva.etapas(),
+                        new ArrayList<>(reserva.etapasConfirmadas()),
+                        "FINANCEIRO_INCONSISTENTE",
+                        reserva.hashTransacaoBlockchain()
+                );
+    
+                if (!persistirEstadoReserva(inconsistente)) {
+                    reservasCompostas.put(reserva.idComposta(), reserva);
+                }
+    
+                System.err.println(
+                        "Transação executada, mas reserva não encontrada: "
+                        + reserva.transacaoId()
+                );
+    
+                return;
+        }
+    }
+
+    private void reconciliarCommit(ReservaComposta reserva) {
+    
+        List<String> confirmadas =
+                new ArrayList<>(reserva.etapasConfirmadas());
+    
+        for (TrechoDisponivel etapa : reserva.etapas()) {
+    
+            String idGlobal = etapa.detalhes().id();
+    
+            // Não repete o COMMIT de uma etapa já confirmada.
+            if (confirmadas.contains(idGlobal)) {
+                continue;
+            }
+    
+            boolean sucesso = confirmarEtapaComposta(reserva, etapa);
+    
+            if (!sucesso) {
+    
+                ReservaComposta pendente = new ReservaComposta(
+                        reserva.idComposta(),
+                        reserva.transacaoId(),
+                        reserva.passageiro(),
+                        reserva.etapas(),
+                        new ArrayList<>(confirmadas),
+                        "COMMIT_PENDENTE",
+                        reserva.hashTransacaoBlockchain()
+                );
+    
+                persistirEstadoReserva(pendente);
+    
+                System.err.println(
+                        "COMMIT pendente na etapa " + idGlobal
+                        + " da reserva " + reserva.transacaoId()
+                );
+    
+                return;
+            }
+    
+            // Registra imediatamente cada etapa confirmada.
+            confirmadas.add(idGlobal);
+    
+            ReservaComposta progresso = new ReservaComposta(
+                    reserva.idComposta(),
+                    reserva.transacaoId(),
+                    reserva.passageiro(),
+                    reserva.etapas(),
+                    new ArrayList<>(confirmadas),
+                    "COMMIT_PENDENTE",
+                    reserva.hashTransacaoBlockchain()
+            );
+    
+            if (!persistirEstadoReserva(progresso)) {
+    
+                System.err.println(
+                        "Falha ao persistir o progresso do COMMIT da reserva "
+                        + reserva.transacaoId()
+                );
+    
+                return;
+            }
+        }
+
+        ReservaComposta historicoPendente = new ReservaComposta(
+                reserva.idComposta(),
+                reserva.transacaoId(),
+                reserva.passageiro(),
+                reserva.etapas(),
+                new ArrayList<>(confirmadas),
+                "HISTORICO_PENDENTE",
+                reserva.hashTransacaoBlockchain()
+        );
+        
+        if (!persistirEstadoReserva(historicoPendente)) {
+            System.err.println(
+                    "Não foi possível persistir HISTORICO_PENDENTE: "
+                    + reserva.transacaoId()
+            );
+            return;
+        }
+        
+        reconciliarHistorico(historicoPendente);
+    }
+    
+    private void reconciliarAbort(ReservaComposta reserva) {
+    
+        boolean sucesso = abortarEtapasPreparadas(
+                reserva.etapas(),
+                reserva.passageiro(),
+                reserva.transacaoId()
+        );
+    
+        if (!sucesso) {
+    
+            System.err.println(
+                    "Ainda existem etapas com ABORT pendente na reserva "
+                    + reserva.transacaoId()
+            );
+    
+            return;
+        }
+    
+        // Todas as etapas foram abortadas.
+        ReservaComposta abortada = new ReservaComposta(
+                reserva.idComposta(),
+                reserva.transacaoId(),
+                reserva.passageiro(),
+                reserva.etapas(),
+                new ArrayList<>(),
+                "ABORTADA",
+                reserva.hashTransacaoBlockchain()
+        );
+    
+        if (!persistirEstadoReserva(abortada)) {
+    
+            System.err.println(
+                    "Falha ao persistir o estado ABORTADA da reserva "
+                    + reserva.transacaoId()
+            );
+    
+            return;
+        }
+    
+        System.out.println(
+                "Reserva composta abortada: " + reserva.transacaoId()
+        );
+    }
+
+    private void reconciliarTransacaoRejeitada(
+            ReservaComposta reserva
+    ) {
+    
+        boolean sucesso = abortarEtapasPreparadas(
+                reserva.etapas(),
+                reserva.passageiro(),
+                reserva.transacaoId()
+        );
+    
+        if (!sucesso) {
+            ReservaComposta pendente = new ReservaComposta(
+                    reserva.idComposta(),
+                    reserva.transacaoId(),
+                    reserva.passageiro(),
+                    reserva.etapas(),
+                    new ArrayList<>(),
+                    "ABORT_PENDENTE",
+                    reserva.hashTransacaoBlockchain()
+            );
+    
+            persistirEstadoReserva(pendente);
+    
+            System.err.println(
+                    "Transação rejeitada, mas o ABORT continua pendente: "
+                    + reserva.transacaoId()
+            );
+    
+            return;
+        }
+    
+        ReservaComposta abortada = new ReservaComposta(
+                reserva.idComposta(),
+                reserva.transacaoId(),
+                reserva.passageiro(),
+                reserva.etapas(),
+                new ArrayList<>(),
+                "ABORTADA",
+                reserva.hashTransacaoBlockchain()
+        );
+    
+        if (!persistirEstadoReserva(abortada)) {
+            System.err.println(
+                    "Não foi possível persistir ABORTADA: "
+                    + reserva.transacaoId()
+            );
+            return;
+        }
+    
+        System.out.println(
+                "Reserva abortada após rejeição financeira: "
+                + reserva.transacaoId()
+        );
+    }
+
+    
+    private void reconciliarHistorico(ReservaComposta reserva) {
+    
+        List<String> idsCorridas = reserva.etapas().stream()
+                .map(etapa -> etapa.detalhes().id())
+                .toList();
+    
+        boolean sucesso = servicosServidor.registrarHistoricoComposto(
+                reserva.passageiro(),
+                idsCorridas
+        );
+    
+        if (!sucesso) {
+            System.err.println(
+                    "Histórico ainda pendente: " + reserva.transacaoId()
+            );
+            return;
+        }
+    
+        ReservaComposta concluida = new ReservaComposta(
+                reserva.idComposta(),
+                reserva.transacaoId(),
+                reserva.passageiro(),
+                reserva.etapas(),
+                new ArrayList<>(reserva.etapasConfirmadas()),
+                "CONFIRMADA",
+                reserva.hashTransacaoBlockchain()
+        );
+    
+        if (!persistirEstadoReserva(concluida)) {
+            System.err.println(
+                    "Histórico registrado, mas não foi possível persistir CONFIRMADA: "
+                    + reserva.transacaoId()
+            );
+            return;
+        }
+    
+        System.out.println(
+                "Reserva composta totalmente confirmada: "
+                + reserva.transacaoId()
+        );
+    }
+    
+    
+    
     // Busca uma cidade. Se não existe, cria ela
     private cidade obterCidade(String nome) {
         return mapaCidades.computeIfAbsent(nome, cidade::new);
@@ -834,6 +1419,62 @@ public final class Consorcio {
 
         return "OK|HISTORICO_" + status + "|" +
             String.join("~", resultados);
+    }
+
+    private boolean confirmarEtapaComposta(
+            ReservaComposta reserva,
+            TrechoDisponivel etapa
+    ) {
+    
+        String idGlobal = etapa.detalhes().id();
+        String proprietario = identificadorGlobal.obterEmpresa(idGlobal);
+        String idLocal = identificadorGlobal.obterIdLocal(idGlobal);
+    
+        SolicitacaoTransacao solicitacao = new SolicitacaoTransacao(
+                reserva.transacaoId(),
+                reserva.passageiro(),
+                idGlobal,
+                etapa.origem(),
+                etapa.destino()
+        );
+    
+        try {
+            String resultado;
+    
+            if (empresa.equals(proprietario)) {
+    
+                resultado = servicosServidor.confirmarReservaGlobal(
+                        reserva.transacaoId(),
+                        idLocal
+                );
+    
+            } else {
+    
+                URI base = enderecos.get(proprietario);
+    
+                if (base == null) {
+                    return false;
+                }
+    
+                resultado = enviarCommit(base, solicitacao);
+            }
+    
+            return resultado != null && resultado.startsWith("OK|");
+    
+        } catch (IOException | InterruptedException | RuntimeException e) {
+    
+            System.err.println(
+                    "Falha ao confirmar etapa " + idGlobal
+                    + " da reserva " + reserva.transacaoId()
+                    + ": " + e.getMessage()
+            );
+    
+            if (e instanceof InterruptedException) {
+                Thread.currentThread().interrupt();
+            }
+    
+            return false;
+        }
     }
 
     // Envia uma solicitação de reserva ou cancelamento a um parceiro.

@@ -35,8 +35,8 @@ public class servicosServidor {
             && !"EMP_B".equals(nomeEmpresa)
             && !"EMP_C".equals(nomeEmpresa)) {
 
-        return "ERRO|" + erros.ENTRADA_INVALIDA;
-}
+            return "ERRO|" + erros.ENTRADA_INVALIDA;
+        }
 
         empresa = nomeEmpresa;
 
@@ -1569,10 +1569,15 @@ public class servicosServidor {
                 passageiro.getStatusCorrida(id)
             );
 
-            passageiro.addCorrida(
-                id,
-                cliente.StatusHistorico.RESERVADA
-            );
+            cliente.StatusHistorico statusAtual =
+                    passageiro.getStatusCorrida(id);
+            
+            if (statusAtual == null) {
+                passageiro.addCorrida(
+                    id,
+                    cliente.StatusHistorico.RESERVADA
+                );
+            }
         }
 
         if (salvarDados()) {

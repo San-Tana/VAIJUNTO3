@@ -89,7 +89,7 @@ public class servicosServidor {
         }
     }
 
-    private static ServicoBlockchain criarBlockchain() throws Exception {
+    static ServicoBlockchain criarBlockchain() throws Exception {
 
         ServicoBlockchain blockchain = new ServicoBlockchain();
 

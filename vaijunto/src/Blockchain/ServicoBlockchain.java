@@ -657,13 +657,12 @@ public class ServicoBlockchain implements AutoCloseable {
             }
     
             validarValor(valores.get(i));
-    
             idsHash.add(gerarHash32(idCorrida));
         }
     
         byte[] reservaHash = gerarHash32(idReserva);
     
-        // A transação será assinada pela carteira do passageiro.
+        // Carregar a carteira antes de iniciar o envio.
         ContratoVAIJUNTO contratoPassageiro =
                 contratoDoUsuario(passageiro);
     
@@ -680,7 +679,6 @@ public class ServicoBlockchain implements AutoCloseable {
     
         } catch (TransactionException e) {
     
-            // Primeiro verificamos se a exceção já contém um recibo.
             Optional<TransactionReceipt> reciboExcecao =
                     e.getTransactionReceipt();
     
@@ -689,12 +687,12 @@ public class ServicoBlockchain implements AutoCloseable {
                 return reciboExcecao.get();
             }
     
-            // Caso contrário, tentamos localizar a transação pelo hash.
             Optional<String> hash = e.getTransactionHash();
     
             if (hash.isPresent()) {
     
                 try {
+    
                     Optional<TransactionReceipt> reciboRede =
                             consultarReciboTransacao(hash.get());
     
@@ -706,7 +704,7 @@ public class ServicoBlockchain implements AutoCloseable {
                 } catch (IOException erroConsulta) {
     
                     throw new ResultadoTransacaoDesconhecidoException(
-                            "Nao foi possivel consultar o recibo da reserva.",
+                            "Não foi possível consultar o recibo da reserva.",
                             hash.get(),
                             erroConsulta
                     );
@@ -714,24 +712,17 @@ public class ServicoBlockchain implements AutoCloseable {
             }
     
             throw new ResultadoTransacaoDesconhecidoException(
-                    "Nao foi possivel confirmar o resultado da reserva.",
+                    "Não foi possível confirmar o resultado da reserva.",
                     hash.orElse(null),
-                    e
-            );
-    
-        } catch (IOException e) {
-    
-            throw new ResultadoTransacaoDesconhecidoException(
-                    "Falha de comunicacao durante a reserva financeira.",
-                    null,
                     e
             );
     
         } catch (Exception e) {
     
-            // Falha durante o envio sem confirmação do resultado.
+            // Qualquer falha inesperada durante o envio
+            // será tratada conservadoramente como resultado desconhecido.
             throw new ResultadoTransacaoDesconhecidoException(
-                    "Resultado da reserva financeira desconhecido.",
+                    "Falha inesperada durante o envio da reserva financeira.",
                     null,
                     e
             );
@@ -739,13 +730,14 @@ public class ServicoBlockchain implements AutoCloseable {
     
         if (recibo == null) {
             throw new ResultadoTransacaoDesconhecidoException(
-                    "A blockchain nao retornou um recibo.",
+                    "A blockchain não retornou um recibo.",
                     null,
                     null
             );
         }
     
-        // Um recibo com status de falha representa rejeição confirmada.
+        // A verificação fica fora do try do envio.
+        // Assim, uma falha comprovada pelo recibo não vira resultado desconhecido.
         verificarTransacao(recibo);
     
         return recibo;
@@ -1067,7 +1059,7 @@ public class ServicoBlockchain implements AutoCloseable {
 
     private void verificarTransacao(
             TransactionReceipt recibo
-    ) throws IOException {
+    ) {
 
         if (recibo == null || !recibo.isStatusOK()) {
             throw new IllegalStateException(

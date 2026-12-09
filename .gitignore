@@ -11,3 +11,6 @@ besu/node-c/data/database/
 
 # Carteiras e credenciais da aplicação
 wallets/
+
+# Arquivos gerados pelo Maven
+/target/

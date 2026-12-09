@@ -8,7 +8,20 @@ import java.util.HashMap;
 import java.time.LocalDateTime;
 
 public class corrida {
-    private boolean finalizada; // Canselada ou concluída.
+     public enum StatusCorrida {
+        PUBLICADA,
+        EM_ANDAMENTO,
+        CONCLUIDA,
+        CANCELADA
+    }
+
+    public enum StatusBlockchain {
+        PENDENTE,
+        CONFIRMADA,
+        INCONSISTENTE
+    }
+
+    private StatusCorrida status; // Canselada ou concluída.
     private final String ID; // ID da corrida para facilitar busca
     private final String motorista; // nome do motorista da corrida
     private String origem; // cidade de onde o motorista irá partir
@@ -19,13 +32,17 @@ public class corrida {
     private List<String> paradas; // Guarda a ordem e o nome das cidades
     private List<Integer> vagasPorTrecho; // Guarda a quantidade de vagas por trecho
     private Map<String, int[]> caronas; // Guarda o ID e usuário do passageiro
-    
+    private List<String> participantesHistoricos = new ArrayList<>(); // Lista de participantes que já entraram na corrida
+
     // Reservas que foram preparadas, mas ainda não confirmadas.
     private Map<String, ReservaPendente> reservasPendentes = new HashMap<>();
 
+    private StatusBlockchain statusBlockchain;
+    private String hashTransacao;
+
     // Corrida com uma ou mais paradas
     public corrida(String ID, String motorista, String origem, String destino, data horario, int bancos, int preco, List<String> paradas) {
-        this.finalizada = false;
+        this.status = StatusCorrida.PUBLICADA;
         this.ID = ID;
         this.motorista = motorista;
         this.origem = origem;
@@ -37,10 +54,21 @@ public class corrida {
         this.vagasPorTrecho = new ArrayList<>(Collections.nCopies(paradas.size() - 1, bancos));
 
         this.caronas = new HashMap<>();
+        this.participantesHistoricos = new ArrayList<>();
 
+        this.statusBlockchain = StatusBlockchain.PENDENTE;
+        this.hashTransacao = null;
     }
 
-    public boolean getFinalizada() { return finalizada; }
+    // Recupera o estado da corrida.
+    public StatusCorrida getStatus() {
+        return status;
+    }
+
+    // Verifica se a corrida ainda aceita reservas
+    public boolean aceitaReservas() {
+        return status == StatusCorrida.PUBLICADA;
+    }
 
     public String getID() { return ID; }
     public String getmotorista() { return motorista; }
@@ -52,10 +80,110 @@ public class corrida {
 
     public List<String> getParadas() { return paradas; }
     public List<Integer> getTrechos() { return vagasPorTrecho; }
-    public Map<String, int[]> getCarona() { return caronas; } // Busca o passageiro
+    public Map<String, int[]> getCarona() { return caronas; } // Busca o passageiro ativos
+
+    // Busca todos os participantes que já entraram na corrida, incluindo o motorista e passageiros que já saíram
+    public synchronized List<String> getParticipantesHistoricos() {
+        return new ArrayList<>(participantesHistoricos);
+    }
+
+    // Inicia uma corrida que ainda está publicada.
+    public boolean iniciarCorrida() {
+
+        if (status != StatusCorrida.PUBLICADA) {
+            return false;
+        }
+
+        status = StatusCorrida.EM_ANDAMENTO;
+        return true;
+    }
+
+    // Reverte o inicio caso a persistência falhe
+    public synchronized boolean reverterInicio() {
+
+        if (status != StatusCorrida.EM_ANDAMENTO) {
+            return false;
+        }
+
+        status = StatusCorrida.PUBLICADA;
+        return true;
+    }
 
     
-    public void finalizarCorrida() { this.finalizada = true; }
+    // Cancela uma corrida que ainda não começou.
+    public synchronized boolean cancelarCorrida() {
+
+        if (status != StatusCorrida.PUBLICADA) {
+            return false;
+        }
+
+        garantirReservasPendentes();
+
+        // Trata as reservas que participam de transações compostas.
+        for (ReservaPendente transacao : reservasPendentes.values()) {
+
+            // Reservas preparadas ainda não foram confirmadas.
+            if (transacao.estado.equals("PREPARADA")) {
+
+                // Libera as vagas que estavam bloqueadas no PREPARE.
+                for (int i = 0; i < transacao.vetor.length; i++) {
+                    vagasPorTrecho.set(
+                        i,
+                        vagasPorTrecho.get(i) + transacao.vetor[i]
+                    );
+                }
+
+                transacao.estado = "ABORTADA";
+            }
+
+            // Reservas confirmadas precisam ser canceladas.
+            else if (transacao.estado.equals("CONFIRMADA")) {
+
+                int[] reserva = caronas.remove(transacao.idPassageiro);
+
+                if (reserva != null) {
+                    for (int i = 0; i < reserva.length; i++) {
+                        vagasPorTrecho.set(
+                            i,
+                            vagasPorTrecho.get(i) + reserva[i]
+                        );
+                    }
+                }
+
+                transacao.estado = "CANCELADA";
+            }
+        }
+
+        // Remove as reservas diretas que não estavam associadas a uma transação composta.
+        for (int[] reserva : caronas.values()) {
+            for (int i = 0; i < reserva.length; i++) {
+                vagasPorTrecho.set(
+                    i,
+                    vagasPorTrecho.get(i) + reserva[i]);
+            }
+        }
+
+        caronas.clear();
+
+        // A corrida deixa definitivamente de aceitar reservas.
+        status = StatusCorrida.CANCELADA;
+
+        return true;
+    }
+
+
+
+    // Conclui uma corrida que já começou.
+    public synchronized boolean concluirCorrida() {
+
+        if (status != StatusCorrida.EM_ANDAMENTO) {
+            return false;
+        }
+
+        status = StatusCorrida.CONCLUIDA;
+        return true;
+    }
+
     
     // Verifica se tem vagas o suficiente para reservar uma corrida
     public boolean temVagas(String origem, String destino) {
@@ -75,7 +203,7 @@ public class corrida {
     synchronized public boolean addCarona(String idGlobal, String origem, String destino) {
 
         // Impede que o mesmo passageiro reserve duas vezes ou reserve uma corrida finalizada
-        if (caronas.containsKey(idGlobal) || finalizada) return false;
+        if (caronas.containsKey(idGlobal) || !aceitaReservas()) return false;
 
         int[] reserva;
 
@@ -101,6 +229,7 @@ public class corrida {
 
         return true;
     }
+    
 
     synchronized public boolean removeCarona(String idGlobal) {
         int[] reserva = caronas.remove(idGlobal);
@@ -118,7 +247,7 @@ public class corrida {
     synchronized public boolean restaurarCarona(
             String idGlobal, int[] reserva) {
 
-        if (idGlobal == null || reserva == null) {
+        if (idGlobal == null || reserva == null || !aceitaReservas()) {
             return false;
         }
 
@@ -150,6 +279,45 @@ public class corrida {
         }
 
         return true;
+    }
+
+    // Registra o motorista como primeiro participante histórico.
+    public synchronized boolean registrarMotoristaHistorico(String idGlobal) {
+    
+        if (idGlobal == null || idGlobal.isBlank()
+                || !participantesHistoricos.isEmpty()) {
+            return false;
+        }
+    
+        participantesHistoricos.add(idGlobal);
+        return true;
+    }
+
+    public synchronized boolean adicionarParticipanteHistorico(String idGlobal) {
+
+        if (idGlobal == null || idGlobal.isBlank()
+                || participantesHistoricos.contains(idGlobal)) {
+            return false;
+        }
+
+        participantesHistoricos.add(idGlobal);
+        return true;
+    }
+
+    public synchronized boolean removerParticipanteHistorico(String idGlobal) {
+
+        if (idGlobal == null || idGlobal.isBlank()
+                || participantesHistoricos == null
+                || participantesHistoricos.isEmpty()) {
+            return false;
+        }
+
+        // A primeira posição pertence ao motorista.
+        if (participantesHistoricos.get(0).equals(idGlobal)) {
+            return false;
+        }
+
+        return participantesHistoricos.remove(idGlobal);
     }
 
     // Cria um vetor binário que representa quais rotas o cliente está ocupando
@@ -187,6 +355,123 @@ public class corrida {
         if (!caronas.isEmpty()) corrida += ";CARONAS;" + String.join("&", caronas.keySet());
 
         return corrida;
+    }
+
+    public static class EstadoCancelamento {
+        private final StatusCorrida status;
+        private final List<Integer> vagas;
+        private final Map<String, int[]> caronas;
+        private final Map<String, String> estadosTransacoes;
+
+        private EstadoCancelamento(
+                StatusCorrida status,
+                List<Integer> vagas,
+                Map<String, int[]> caronas,
+                Map<String, String> estadosTransacoes
+        ) {
+            this.status = status;
+            this.vagas = vagas;
+            this.caronas = caronas;
+            this.estadosTransacoes = estadosTransacoes;
+        }
+    }
+
+    public synchronized EstadoCancelamento criarSnapshotCancelamento() {
+        garantirReservasPendentes();
+
+        List<Integer> vagasSnapshot = new ArrayList<>(vagasPorTrecho);
+
+        Map<String, int[]> caronasSnapshot = new HashMap<>();
+
+        for (Map.Entry<String, int[]> entrada : caronas.entrySet()) {
+            caronasSnapshot.put(
+                entrada.getKey(),
+                entrada.getValue().clone()
+            );
+        }
+
+        Map<String, String> estadosSnapshot = new HashMap<>();
+
+        for (Map.Entry<String, ReservaPendente> entrada
+                : reservasPendentes.entrySet()) {
+
+            estadosSnapshot.put(
+                entrada.getKey(),
+                entrada.getValue().estado
+            );
+        }
+
+        return new EstadoCancelamento(
+            status,
+            vagasSnapshot,
+            caronasSnapshot,
+            estadosSnapshot
+        );
+    }
+
+    public synchronized void restaurarEstadoCancelamento(
+        EstadoCancelamento snapshot) {
+
+        if (snapshot == null) {
+            return;
+        }
+
+        garantirReservasPendentes();
+
+        status = snapshot.status;
+
+        vagasPorTrecho.clear();
+        vagasPorTrecho.addAll(snapshot.vagas);
+
+        caronas.clear();
+
+        for (Map.Entry<String, int[]> entrada
+                : snapshot.caronas.entrySet()) {
+
+            caronas.put(
+                entrada.getKey(),
+                entrada.getValue().clone()
+            );
+        }
+
+        for (Map.Entry<String, String> entrada
+                : snapshot.estadosTransacoes.entrySet()) {
+
+            ReservaPendente transacao =
+                reservasPendentes.get(entrada.getKey());
+
+            if (transacao != null) {
+                transacao.estado = entrada.getValue();
+            }
+        }
+    }
+
+    public synchronized boolean reverterConclusao() {
+        if (status != StatusCorrida.CONCLUIDA) {
+            return false;
+        }
+
+        status = StatusCorrida.EM_ANDAMENTO;
+        return true;
+    }
+
+    public synchronized StatusBlockchain getStatusBlockchain() {
+        return statusBlockchain;
+    }
+    
+    public synchronized String getHashTransacao() {
+        return hashTransacao;
+    }
+    
+    public synchronized void atualizarStatusBlockchain(
+            StatusBlockchain status,
+            String hash
+    ) {
+        this.statusBlockchain = status;
+    
+        if (hash != null && !hash.isBlank()) {
+            this.hashTransacao = hash;
+        }
     }
 
     /*
@@ -275,7 +560,7 @@ public class corrida {
 
         garantirReservasPendentes();
 
-        if (finalizada
+        if (!aceitaReservas()
                 || idTransacao == null
                 || idPassageiro == null
                 || origem == null
@@ -342,7 +627,7 @@ public class corrida {
 
         ReservaPendente transacao = reservasPendentes.get(idTransacao);
 
-        if (transacao == null) {
+        if (transacao == null || !aceitaReservas()) {
             return false;
         }
 
@@ -435,7 +720,8 @@ public class corrida {
         if (transacao == null || idPassageiro == null || reserva == null
                 || !transacao.estado.equals("ABORTADA")
                 || !transacao.idPassageiro.equals(idPassageiro)
-                || reserva.length != vagasPorTrecho.size()) {
+                || reserva.length != vagasPorTrecho.size()
+                || !aceitaReservas()) {
             return false;
         }
 
@@ -468,7 +754,8 @@ public class corrida {
         if (transacao == null
                 || !transacao.estado.equals("CANCELADA")
                 || !transacao.idPassageiro.equals(idPassageiro)
-                || caronas.containsKey(idPassageiro)) {
+                || caronas.containsKey(idPassageiro)
+                || !aceitaReservas()) {
             return false;
         }
 

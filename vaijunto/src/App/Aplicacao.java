@@ -101,16 +101,50 @@ public class Aplicacao {
                 else if (opcao.equals("3")) {
                     resposta = requisicao("HISTORICO|" + Usuario);
                     if (resposta.equals("OK")) {
-                        System.out.print("\nDigite o ID da corrida se deseja cancelar ela: ");
-                        opcao = scan.nextLine().trim();
-                        if (!opcao.isEmpty()) resposta = requisicao("CANCELAR|" + Usuario + "|" + opcao);
+                        System.out.print("\nDigite o ID da corrida se deseja acessar: ");
+                        String idCorrida = scan.nextLine().trim();
+                        
+                        if (!idCorrida.isEmpty()) {
+                            System.out.print("""
+                                O que deseja fazer com essa corrida?
+                                1. Cancelar/finalizar (motorista)
+                                2. Avaliar
+                                3. Denunciar
+                                4. Voltar""");
+
+                            System.out.print("Escolha: ");
+                            opcao = scan.nextLine().trim();
+
+                            switch (opcao) {
+                                case "1":
+                                    resposta = requisicao("FINALIZAR|" + Usuario + "|" + idCorrida);
+                                    break;
+
+                                case "2":
+                                    // Implementaremos a avaliação posteriormente.
+                                    break;
+
+                                case "3":
+                                    // Implementaremos a denúncia posteriormente.
+                                    break;
+
+                                case "4":
+                                    break;
+
+                                default:
+                                    System.out.println("Opção inválida.");
+                            }
+
+                            if (resposta != null) {
+                                System.out.println(resposta);
+                            }
+                        }
                     }
                 }
                 else if (opcao.equals("4")) sair = 1;
             }
         }
         
-        if (logado) requisicao("DESLOGAR|" + Usuario);
         scan.close();
     }
 

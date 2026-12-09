@@ -138,14 +138,6 @@ public final class PersistenciaJson {
             snapshot.IDcounter = 1;
         }
 
-        // As sessões não devem continuar abertas após reiniciar
-        // o servidor.
-        for (cliente c : snapshot.registros.values()) {
-            if (c != null) {
-                c.deslogar();
-            }
-        }
-
         return snapshot;
     }
 }

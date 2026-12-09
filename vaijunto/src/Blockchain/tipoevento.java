@@ -1,0 +1,10 @@
+package vaijunto.src.Blockchain;
+
+public enum tipoevento {
+    CORRIDA_PUBLICADA,
+    RESERVA_PREPARADA,
+    RESERVA_CONFIRMADA,
+    RESERVA_CANCELADA,
+    CORRIDA_CANCELADA_POR_MOTORISTA,
+    CORRIDA_CONCLUIDA
+}

@@ -47,7 +47,6 @@ public class Servidor {
 
         // Cria um conjunto de threads que poderão atender clientes simultaneamente.
         ExecutorService executor = Executors.newFixedThreadPool(10);
-        
 
         try (ServerSocket servidor = new ServerSocket(portaTCP)) {
 
@@ -110,10 +109,6 @@ public class Servidor {
 
                 case "CONSULTAR":
                     saida.println(servicosServidor.existeUsuario(usuario));
-                    break;
-
-                case "DESLOGAR":
-                    saida.println(servicosServidor.deslogar(usuario));
                     break;
 
                 case "MOTORISTA":
@@ -200,7 +195,7 @@ public class Servidor {
 
                     break;
 
-                case "CANCELAR":
+                case "FINALIZAR":
                     if (operacao.length < 3) {
                         saida.println("ERRO|" + erros.MENSAGEM_INVALIDA);
                         break;

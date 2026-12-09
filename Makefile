@@ -1,3 +1,4 @@
+
 IMAGE = vaijunto-server
 
 # IPs dos computadores que hospedam os servidores
@@ -20,6 +21,7 @@ PEERS_A = http://$(IP_B):$(PORT_REST_B),http://$(IP_C):$(PORT_REST_C)
 PEERS_B = http://$(IP_A):$(PORT_REST_A),http://$(IP_C):$(PORT_REST_C)
 PEERS_C = http://$(IP_A):$(PORT_REST_A),http://$(IP_B):$(PORT_REST_B)
 
+# Compilação da imagem Docker
 build:
 	docker build -t $(IMAGE) .
 
@@ -41,7 +43,8 @@ run-c:
 	-p $(PORT_C):$(PORT_C) \
 	-p $(PORT_REST_C):$(PORT_REST_C) \
 	$(IMAGE) EMP_C $(PORT_C) $(PORT_REST_C) $(PEERS_C)
-	
+
+# Parada dos servidores
 stop-a:
 	docker stop servidor-a
 
@@ -54,8 +57,16 @@ stop-c:
 stop-all:
 	docker stop servidor-a servidor-b servidor-c
 
+# Remoção dos containers
 remove-all: stop-all
 	docker rm servidor-a servidor-b servidor-c
-	
+
+# Limpeza dos arquivos de compilação locais
 clean:
-	rm -rf out
+	rm -rf target
+
+# Teste de conexão com a blockchain
+test-blockchain:
+	mvn exec:java \
+		-Dexec.mainClass=vaijunto.src.Blockchain.testeblockchain \
+		-Dexec.classpathScope=runtime

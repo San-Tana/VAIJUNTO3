@@ -30,6 +30,9 @@ public class servicosClient {
         System.out.print("\nSenha: ");
         String senha = scan.nextLine();
 
+        System.out.print("\nCPF: ");
+        String cpf = scan.nextLine().replaceAll("\\D", "");
+
         if (Stream.of(usuario, senha).anyMatch(campo -> campo == null || campo.trim().isEmpty()))
             return "ERRO|" + erros.CAMPO_VAZIO;
 
@@ -39,10 +42,10 @@ public class servicosClient {
             String veiculo = registrarVeiculo(scan);
             if (veiculo.startsWith("ERRO")) return veiculo;
             
-            return usuario + ";" + senha + ";" + veiculo;
+            return usuario + ";" + senha + ";" + cpf + ";" + veiculo;
         }
 
-        return usuario + ";" + senha;
+        return usuario + ";" + senha + ";" + cpf;
     }
 
     public static String registrarVeiculo(Scanner scan) {

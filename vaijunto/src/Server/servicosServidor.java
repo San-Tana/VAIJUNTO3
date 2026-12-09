@@ -5,9 +5,23 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Map;
 import java.util.HashMap;
+
+import java.math.BigInteger;
+import java.time.DateTimeException;
+import java.time.ZoneId;
+
+import vaijunto.src.Blockchain.GerenciadorCarteiras;
+import vaijunto.src.Blockchain.ServicoBlockchain;
 import vaijunto.src.model.*;
 
 public class servicosServidor {
+    
+    public record ResultadoCancelamento(
+        String resposta,
+        List<String> passageirosAfetados
+    ) {}
+
+
     private static String empresa;
 
     private static Map<String, cliente> registros = new HashMap<String, cliente>();
@@ -17,10 +31,12 @@ public class servicosServidor {
 
     // registra o nome da empresa responsavel pela instância para identificação
     public static synchronized String configurarEmpresa(String nomeEmpresa) {
-        if (nomeEmpresa == null || nomeEmpresa.isBlank()
-                || nomeEmpresa.contains(":")) {
-            return "ERRO|" + erros.ENTRADA_INVALIDA;
-        }
+        if (!"EMP_A".equals(nomeEmpresa)
+            && !"EMP_B".equals(nomeEmpresa)
+            && !"EMP_C".equals(nomeEmpresa)) {
+
+        return "ERRO|" + erros.ENTRADA_INVALIDA;
+}
 
         empresa = nomeEmpresa;
 
@@ -73,6 +89,56 @@ public class servicosServidor {
         }
     }
 
+    private static ServicoBlockchain criarBlockchain() throws Exception {
+
+        ServicoBlockchain blockchain = new ServicoBlockchain();
+
+        try {
+            blockchain.configurarEmpresa(empresa);
+            return blockchain;
+
+        } catch (Exception e) {
+            blockchain.close();
+            throw e;
+        }
+    }
+
+    private static void registrarCorridaBlockchain(
+            String idGlobal,
+            String idMotoristaGlobal,
+            String origem,
+            String destino,
+            long horarioPartida,
+            int bancos,
+            int preco
+    ) throws Exception {
+    
+        ServicoBlockchain blockchain = criarBlockchain();
+    
+        try {
+            blockchain.registrarCorridaDaEmpresa(
+                    idGlobal,
+                    idMotoristaGlobal,
+                    origem,
+                    destino,
+                    BigInteger.valueOf(horarioPartida),
+                    BigInteger.valueOf(bancos),
+                    BigInteger.valueOf(preco)
+            );
+    
+        } finally {
+            try {
+                blockchain.close();
+    
+            } catch (Exception e) {
+                System.err.println(
+                        "Falha ao fechar o serviço blockchain: "
+                        + e.getMessage()
+                );
+            }
+        }
+    }
+
     public synchronized static void configurarReservasCompostas(
         Map<String, Consorcio.ReservaComposta> reservas) {
         reservasCompostas = reservas;
@@ -90,27 +156,43 @@ public class servicosServidor {
     // login[0] = usuario
     // login[1] = senha
     public synchronized static String login(String dados) {
-        String login[] = dados.split("\\;");
-        if (!registros.containsKey(login[0])) return "ERRO|" + erros.USUARIO_SEM_REGISTRO;
-        if (registros.get(login[0]).getLogado()) return "ERRO|" + erros.USUARIO_LOGADO;
-        else if (!registros.get(login[0]).getSenha().equals(login[1])) return "ERRO|" + erros.SENHA_ERRADA;
-        else if (registros.get(login[0]).getSenha().equals(login[1])) {
-            registros.get(login[0]).logar();
-            System.out.println("Cliente logado: " + registros.get(login[0]).getUsuario());
-            return "OK|" + okays.USUARIO_LOGADO + "|" + login[0];
+        String[] login = dados.split(";", -1);
+
+        if (login.length != 2 ||
+                login[0].isBlank() ||
+                login[1].isBlank()) {
+            return "ERRO|" + erros.ENTRADA_INVALIDA;
         }
-        return "ERRO|" + erros.USUARIO_SEM_REGISTRO;
+
+        cliente usuario = registros.get(login[0]);
+
+        if (usuario == null) {
+            return "ERRO|" + erros.USUARIO_SEM_REGISTRO;
+        }
+
+        if (!usuario.getSenha().equals(login[1])) {
+            return "ERRO|" + erros.SENHA_ERRADA;
+        }
+
+        System.out.println("Login realizado: " + usuario.getUsuario());
+
+        return "OK|" + okays.USUARIO_LOGADO + "|" + login[0];
     }
+
 
     // Adiciona um usuário novo nos registros, verificando se no meio tempo outro usuário não criou uma conta com mesmo nome
     // registro[0] = usuario
     // registro[1] = senha
-    // registro[2] = veiculo
+    // registro[2] = cpf
+    // registro[3] = veiculo
     public synchronized static String registro(String dados) {
+
         String registro[] = dados.split("\\;");
 
-        if (registro.length < 2 || registro.length > 3
-                || registro[0].isBlank() || registro[1].isBlank()) {
+        if (registro.length < 3 || registro.length > 4
+                || registro[0].isBlank()
+                || registro[1].isBlank()) {
+
             return "ERRO|" + erros.ENTRADA_INVALIDA;
         }
 
@@ -120,45 +202,122 @@ public class servicosServidor {
 
         // Verifica se o usuário já existe.
         String checagem = existeUsuario(registro[0]);
-        if (checagem.startsWith("ERRO")) return checagem;
+
+        if (checagem.startsWith("ERRO")) {
+            return checagem;
+        }
 
         cliente novo;
 
-        if (registro.length == 3) {
-            String motorista[] = registro[2].split("\\&");
+        if (registro.length == 4) {
 
-            if (motorista.length != 4) {
+            String dadosMotorista[] = registro[3].split("\\&");
+
+            if (dadosMotorista.length != 4) {
                 return "ERRO|" + erros.ENTRADA_INVALIDA;
             }
 
             motorista veiculo = new motorista(
-                    motorista[0], motorista[1],
-                    motorista[2], motorista[3]
+                    dadosMotorista[0],
+                    dadosMotorista[1],
+                    dadosMotorista[2],
+                    dadosMotorista[3]
             );
 
-            novo = new cliente(registro[0], registro[1], empresa, veiculo);
+            novo = new cliente(
+                    registro[0],
+                    registro[1],
+                    registro[2],
+                    empresa,
+                    veiculo
+            );
+
         } else {
-            novo = new cliente(registro[0], registro[1], empresa);
+
+            novo = new cliente(
+                    registro[0],
+                    registro[1],
+                    registro[2],
+                    empresa
+            );
         }
 
-        registros.put(novo.getUsuario(), novo);
+        // Garante que o usuário tenha uma identidade.
+        novo.garantirIdentidade();
 
-        // Se não conseguir salvar, desfaz o cadastro.
-        if (!salvarDados()) {
-            registros.remove(novo.getUsuario());
+        // Cria a carteira individual.
+        try {
+
+            GerenciadorCarteiras.criarPara(novo);
+
+        } catch (Exception e) {
+
+            System.err.println(
+                    "Falha ao criar carteira: " + e.getMessage()
+            );
+
             return "ERRO|" + erros.FALHA_AO_SALVAR;
         }
 
-        System.out.println("Cliente registrado: " + novo);
+        // Registra a identidade e financia o gás na blockchain.
+        try (ServicoBlockchain blockchain =
+                new ServicoBlockchain()) {
+
+            // 0,001 ETH = 10^15 wei.
+            BigInteger valorGas = new BigInteger(
+                    "1000000000000000"
+            );
+
+            // Primeiro, a carteira administrativa financia
+            // a carteira individual.
+            blockchain.financiarGas(novo, valorGas);
+
+            // Depois, o próprio usuário registra sua identidade.
+            blockchain.registrarIdentidade(novo);
+
+        } catch (Exception e) {
+
+            System.err.println(
+                    "Falha na integracao blockchain do cadastro: "
+                    + e.getMessage()
+            );
+
+            System.err.println(
+                    "Carteira criada e preservada para recuperacao: "
+                    + novo.getCaminhoCarteira()
+            );
+
+            // Não apagamos a carteira automaticamente:
+            // uma falha de comunicação pode ocorrer depois
+            // de uma transação ter sido enviada ou confirmada.
+            return "ERRO|" + erros.FALHA_AO_SALVAR;
+        }
+
+        // Somente agora o usuário entra nos registros locais.
+        registros.put(novo.getUsuario(), novo);
+
+        // Salva o cadastro e os dados da carteira.
+        if (!salvarDados()) {
+
+            registros.remove(novo.getUsuario());
+
+            // A identidade já pode estar registrada na blockchain.
+            // Portanto, preservamos a carteira para não perder
+            // o acesso à identidade on-chain.
+            System.err.println(
+                    "Falha ao persistir cadastro. Carteira preservada: "
+                    + novo.getCaminhoCarteira()
+            );
+
+            return "ERRO|" + erros.FALHA_AO_SALVAR;
+        }
+
+        System.out.println(
+                "Cliente registrado: " + novo.getUsuario()
+                + " | Carteira: " + novo.getEnderecoCarteira()
+        );
 
         return "OK|" + okays.USUARIO_REGISTRADO + "|" + registro[0];
-    }
-
-
-    // Desloga o usuário quando ele fecha o programa
-    public static String deslogar(String usuario) {
-        registros.get(usuario).deslogar();
-        return "OK|" + okays.USUARIO_DESLOGADO;
     }
 
     // Checa se o nome escolhido para registro não está em uso por outro usuário, para evitar duplicidade de nomes
@@ -172,11 +331,20 @@ public class servicosServidor {
         return "ERRO|" + erros.USUARIO_PASSAGEIRO;
     }
 
+    public synchronized static cliente obterClienteLocal(String usuario) {
+
+        if (usuario == null || usuario.isBlank()) {
+            return null;
+        }
+
+        return registros.get(usuario);
+    }
+
     // Verifica a disponibilidade de uma corrida
     public synchronized static boolean corridaDisponivel(String id, String origem, String destino) {
         corrida c = corridas.get(id);
 
-        if (c == null || c.getFinalizada()) {
+        if (c == null || !c.aceitaReservas()) {
             return false;
         }
 
@@ -187,7 +355,7 @@ public class servicosServidor {
     public synchronized static corrida obterCorridaDisponivel(String id, String origem, String destino) {
         corrida c = corridas.get(id);
 
-        if (c == null || c.getFinalizada()) {
+        if (c == null || !c.aceitaReservas()) {
             return null;
         }
 
@@ -228,6 +396,14 @@ public class servicosServidor {
 
         data horario = new data(data[0], data[1], data[2], data[3]);
 
+        long horarioPartida;
+        try {
+            horarioPartida = horario.paraLocalDateTime()
+                    .atZone(ZoneId.of("America/Sao_Paulo"))
+                    .toEpochSecond();
+        } catch (DateTimeException | NumberFormatException e) {
+            return "ERRO|" + erros.ENTRADA_INVALIDA;
+        }
         int bancos;
         int preco;
 
@@ -248,30 +424,384 @@ public class servicosServidor {
             return "ERRO|" + erros.PERCURSO_INVALIDO;
         }
 
+        // Guarda o contador anterior para reverter caso a persistência falhe.
+        int contadorAnterior = IDcounter;
+
         // O ID só é gerado depois que os dados foram validados.
         String ID = String.format("CAR%03d", IDcounter);
+        String idGlobal = identificadorGlobal.gerar(empresa, ID);
 
         corrida nova = new corrida(
                 ID, usuario, corrida[0], corrida[1],
                 horario, bancos, preco, paradas
         );
 
+        String motoristaGlobal = identificadorGlobal.gerar(empresa, usuario);
+
+        nova.registrarMotoristaHistorico(motoristaGlobal);
+
+        // Altera os dados locais.
         corridas.put(ID, nova);
-        registros.get(usuario).addCorrida(ID);
+        registros.get(usuario).addCorrida(
+                ID,
+                cliente.StatusHistorico.PUBLICADA
+        );
         IDcounter++;
-
-        // Se não conseguir salvar, desfaz a publicação.
+        
+        // Persiste a alteração local.
         if (!salvarDados()) {
-            corridas.remove(ID);
-            registros.get(usuario).removerCorrida(ID);
-            IDcounter--;
-
+            reverterPublicacao(ID, usuario, contadorAnterior);
+        
             return "ERRO|" + erros.FALHA_AO_SALVAR;
         }
+        
+        // Registra na blockchain.
+        try {
+        
+            registrarCorridaBlockchain(
+                    idGlobal,
+                    motoristaGlobal,
+                    corrida[0],
+                    corrida[1],
+                    horarioPartida,
+                    bancos,
+                    preco
+            );
+        
+        } catch (ServicoBlockchain.ResultadoTransacaoDesconhecidoException e) {
+        
+            System.err.println(
+                        "Resultado da transação desconhecido. Hash: "
+                        + e.getHashTransacao());
+            
+            nova.atualizarStatusBlockchain(
+                        vaijunto.src.model.corrida.StatusBlockchain.PENDENTE,
+                        e.getHashTransacao());
+            
+            if (!salvarDados()) {
+                System.err.println(
+                        "Falha ao persistir o estado pendente da corrida."
+                );
+            }
+        
+            return "ERRO|" + erros.FALHA_AO_SALVAR;
 
+        } catch (Exception e) {
+        
+            System.err.println(
+                    "Falha ao registrar corrida na blockchain: "
+                    + e.getMessage()
+            );
+        
+            boolean revertido = reverterPublicacao(
+                    ID,
+                    usuario,
+                    contadorAnterior
+            );
+        
+            if (!revertido) {
+                System.err.println(
+                        "ATENÇÃO: falha ao persistir o rollback da publicação."
+                );
+            }
+        
+            return "ERRO|" + erros.FALHA_AO_SALVAR;
+        }
+        
         System.out.println("Corrida registrada: " + nova.getID());
-
+        
         return "OK|" + okays.CORRIDA_CRIADA;
+    }
+
+    private static boolean reverterPublicacao(
+            String id,
+            String usuario,
+            int contadorAnterior
+    ) {
+        corridas.remove(id);
+        registros.get(usuario).removerCorrida(id);
+
+        IDcounter = contadorAnterior;
+
+        return salvarDados();
+    }
+
+    public static synchronized void reconciliarCorridasBlockchain() {
+        
+        if (empresa == null) {
+            System.err.println(
+                    "Não é possível reconciliar corridas: empresa não configurada."
+            );
+            return;
+        }
+        
+        boolean existemPendentes = corridas.values().stream()
+                .anyMatch(c -> c.getStatusBlockchain()
+                        == corrida.StatusBlockchain.PENDENTE);
+        
+        if (!existemPendentes) {
+            return;
+        }        
+    
+        ServicoBlockchain blockchain;
+    
+        try {
+            blockchain = criarBlockchain();
+    
+        } catch (Exception e) {
+            System.err.println(
+                    "Falha ao iniciar serviço blockchain para reconciliação: "
+                    + e.getMessage()
+            );
+            return;
+        }
+    
+        boolean houveAlteracao = false;
+    
+        try {
+            for (Map.Entry<String, corrida> entrada : corridas.entrySet()) {
+    
+                String idLocal = entrada.getKey();
+                corrida nova = entrada.getValue();
+    
+                // Ignora corridas antigas ou que já foram reconciliadas.
+                if (nova.getStatusBlockchain()
+                        != corrida.StatusBlockchain.PENDENTE) {
+                    continue;
+                }
+    
+                try {
+                    // Recupera o identificador global da corrida.
+                    String idGlobal =
+                            identificadorGlobal.gerar(empresa, nova.getID());
+    
+                    // Recupera o identificador global do motorista.
+                    java.util.List<String> participantes =
+                            nova.getParticipantesHistoricos();
+    
+                    if (participantes.isEmpty()) {
+                        System.err.println(
+                                "Não foi possível reconciliar " + idLocal
+                                + ": histórico de participantes vazio."
+                        );
+                        continue;
+                    }
+    
+                    String idMotoristaGlobal = participantes.get(0);
+    
+                    // Consulta a corrida na blockchain.
+                    var dadosBlockchain =
+                            blockchain.consultarCorrida(idGlobal);
+    
+                    // Converte o horário local para timestamp Unix.
+                    long horarioPartida = nova.getHorario()
+                            .paraLocalDateTime()
+                            .atZone(java.time.ZoneId.systemDefault())
+                            .toEpochSecond();
+    
+                    // Compara os dados locais com os dados da blockchain.
+                    boolean dadosCoincidem =
+                            dadosBlockchain.component1().equals(idGlobal)
+                            && dadosBlockchain.component2().equals(idMotoristaGlobal)
+                            && dadosBlockchain.component3().equals(nova.getOrigem())
+                            && dadosBlockchain.component4().equals(nova.getDestino())
+                            && dadosBlockchain.component5().equals(
+                                    java.math.BigInteger.valueOf(horarioPartida))
+                            && dadosBlockchain.component6().equals(
+                                    java.math.BigInteger.valueOf(nova.getBancos()))
+                            && dadosBlockchain.component7().equals(
+                                    java.math.BigInteger.valueOf(nova.getPreco()));
+    
+                    if (dadosCoincidem) {
+    
+                        nova.atualizarStatusBlockchain(
+                                corrida.StatusBlockchain.CONFIRMADA,
+                                nova.getHashTransacao()
+                        );
+    
+                        System.out.println(
+                                "Corrida " + idLocal
+                                + " confirmada na blockchain."
+                        );
+    
+                    } else {
+    
+                        nova.atualizarStatusBlockchain(
+                                corrida.StatusBlockchain.INCONSISTENTE,
+                                nova.getHashTransacao()
+                        );
+    
+                        System.err.println(
+                                "Inconsistência encontrada na corrida " + idLocal
+                                + ": os dados locais diferem dos dados da blockchain."
+                        );
+                    }
+    
+                    houveAlteracao = true;
+    
+                } catch (Exception e) {
+    
+                    // Não sabemos se a corrida existe ou se a consulta falhou.
+                    // Portanto, mantemos PENDENTE para uma nova tentativa.
+                    System.err.println(
+                            "Não foi possível reconciliar a corrida "
+                            + idLocal + ": " + e.getMessage()
+                    );
+                }
+            }
+    
+        } finally {
+            try {
+                blockchain.close();
+    
+            } catch (Exception e) {
+                System.err.println(
+                        "Falha ao fechar serviço blockchain: "
+                        + e.getMessage()
+                );
+            }
+        }
+    
+        // Persiste os novos estados encontrados.
+        if (houveAlteracao && !salvarDados()) {
+            System.err.println(
+                    "Falha ao salvar os resultados da reconciliação."
+            );
+        }
+    }
+
+    static boolean compararDadosBlockchain(
+            corrida local,
+            String idGlobal,
+            String idMotoristaGlobal,
+            org.web3j.tuples.generated.Tuple10<
+                    String, String, String, String,
+                    java.math.BigInteger, java.math.BigInteger,
+                    java.math.BigInteger, java.math.BigInteger,
+                    java.math.BigInteger, java.math.BigInteger
+            > blockchain
+    ) {
+    
+        long horarioPartida = local.getHorario()
+                .paraLocalDateTime()
+                .atZone(java.time.ZoneId.systemDefault())
+                .toEpochSecond();
+    
+        boolean dadosCoincidem =
+                blockchain.component1().equals(idGlobal)
+                && blockchain.component2().equals(idMotoristaGlobal)
+                && blockchain.component3().equals(local.getOrigem())
+                && blockchain.component4().equals(local.getDestino())
+                && blockchain.component5().equals(
+                        java.math.BigInteger.valueOf(horarioPartida))
+                && blockchain.component6().equals(
+                        java.math.BigInteger.valueOf(local.getBancos()))
+                && blockchain.component7().equals(
+                        java.math.BigInteger.valueOf(local.getPreco()));
+    
+        if (dadosCoincidem) {
+            local.atualizarStatusBlockchain(
+                    corrida.StatusBlockchain.CONFIRMADA,
+                    local.getHashTransacao()
+            );
+        } else {
+            local.atualizarStatusBlockchain(
+                    corrida.StatusBlockchain.INCONSISTENTE,
+                    local.getHashTransacao()
+            );
+        }
+    
+        return dadosCoincidem;
+    }
+
+    // Inicia a corrida
+    public static synchronized String iniciarCorridaMotorista(
+            String usuario, String idLocal, String idGlobal) {
+
+        // Verifica se a corrida existe nesta empresa.
+        corrida c = corridas.get(idLocal);
+
+        if (c == null) {
+            return "ERRO|Corrida não encontrada.";
+        }
+
+        // Confere se o identificador global corresponde à corrida local.
+        String idEsperado = identificadorGlobal.gerar(empresa, idLocal);
+
+        if (!idEsperado.equals(idGlobal)) {
+            return "ERRO|Identificador da corrida inválido.";
+        }
+
+        // Verifica se o usuário é realmente o motorista.
+        if (!c.getmotorista().equals(usuario)) {
+            return "ERRO|Apenas o motorista pode iniciar esta corrida.";
+        }
+
+        // Só é permitido iniciar corridas ainda publicadas.
+        if (c.getStatus() != corrida.StatusCorrida.PUBLICADA) {
+            return "ERRO|Esta corrida não pode mais ser iniciada.";
+        }
+
+        // Altera o estado da corrida.
+        if (!c.iniciarCorrida()) {
+            return "ERRO|Não foi possível iniciar a corrida.";
+        }
+
+        // Persiste a alteração.
+        if (!salvarDados()) {
+
+            // Se a gravação falhar, retorna a corrida ao estado anterior.
+            c.reverterInicio();
+
+            return "ERRO|Falha ao salvar o início da corrida.";
+        }
+
+        // Registra o início na blockchain.
+        if (!registrarEventoBlockchain(
+                idGlobal,
+                5,
+                "",
+                "Corrida iniciada pelo motorista")) {
+
+            return "ERRO|Corrida iniciada localmente, mas pendente de registro na blockchain.";
+        }
+
+        return "OK|Corrida iniciada com sucesso.";
+    }
+
+
+    // Registra um evento de uma corrida na blockchain.
+    private static boolean registrarEventoBlockchain(
+            String idGlobal,
+            int tipo,
+            String referencia,
+            String detalhes) {
+
+        try (ServicoBlockchain blockchain = criarBlockchain()) {
+
+            blockchain.registrarEventoDaEmpresa(
+                    idGlobal,
+                    BigInteger.valueOf(tipo),
+                    referencia,
+                    detalhes
+            );
+
+            System.out.println(
+                    "Evento registrado na blockchain: "
+                    + idGlobal + " | Tipo: " + tipo
+            );
+
+            return true;
+
+        } catch (Exception e) {
+
+            System.err.println(
+                    "Falha ao registrar evento na blockchain: "
+                    + e.getMessage()
+            );
+
+            return false;
+        }
     }
 
 
@@ -296,7 +826,7 @@ public class servicosServidor {
             return "ERRO|" + erros.CORRIDA_NAO_ENCONTRADA;
         }
 
-        if (c.getFinalizada()) {
+        if (!c.aceitaReservas()) {
             return "ERRO|" + erros.CORRIDA_FINALIZADA;
         }
 
@@ -316,19 +846,35 @@ public class servicosServidor {
             return "ERRO|" + erros.CORRIDA_CHEIA;
         }
 
-        boolean atualizouHistorico = usuarioLocal != null && registros.containsKey(usuarioLocal);
+        boolean atualizouHistorico =
+            usuarioLocal != null && registros.containsKey(usuarioLocal);
+
+        cliente passageiro = atualizouHistorico
+                ? registros.get(usuarioLocal)
+                : null;
+
+        // Guarda o status anterior. Será null se ainda não havia registro.
+        cliente.StatusHistorico statusAnterior = atualizouHistorico
+                ? passageiro.getStatusCorrida(idGlobal)
+                : null;
 
         if (atualizouHistorico) {
-            registros.get(usuarioLocal).addCorrida(idGlobal);
+            passageiro.addCorrida(
+                idGlobal,
+                cliente.StatusHistorico.RESERVADA
+            );
         }
 
         // Persiste a reserva e o histórico atualizado.
         if (!salvarDados()) {
-            // Desfaz a reserva em memória.
             c.removeCarona(idPassageiro);
 
             if (atualizouHistorico) {
-                registros.get(usuarioLocal).removerCorrida(idGlobal);
+                if (statusAnterior == null) {
+                    passageiro.removerCorrida(idGlobal);
+                } else {
+                    passageiro.addCorrida(idGlobal, statusAnterior);
+                }
             }
 
             return "ERRO|" + erros.FALHA_AO_SALVAR;
@@ -356,7 +902,7 @@ public class servicosServidor {
             return "ERRO|" + erros.CORRIDA_NAO_ENCONTRADA;
         }
 
-        if (c.getFinalizada()) {
+        if (!c.aceitaReservas()) {
             return "ERRO|" + erros.CORRIDA_FINALIZADA;
         }
 
@@ -403,53 +949,81 @@ public class servicosServidor {
     }
 
     // Confirma uma reserva previamente preparada.
-    public synchronized static String confirmarReservaGlobal(String idTransacao,  String idLocal) {
+    public synchronized static String confirmarReservaGlobal(
+            String idTransacao, String idLocal) {
+    
         if (idTransacao == null || idLocal == null) {
             return "ERRO|" + erros.ENTRADA_INVALIDA;
         }
-
+    
         corrida c = corridas.get(idLocal);
-
+    
         if (c == null) {
             return "ERRO|" + erros.CORRIDA_NAO_ENCONTRADA;
         }
-
+    
         String estado = c.obterEstadoTransacao(idTransacao);
-
+    
         if ("CONFIRMADA".equals(estado)) {
             return "OK|" + okays.RESERVA_CONFIRMADA;
         }
-
+    
         if (!"PREPARADA".equals(estado)) {
             return "ERRO|" + erros.RESERVA_NAO_PREPARADA;
         }
-
+    
         String idPassageiro = c.obterPassageiroPendente(idTransacao);
-
+    
         if (idPassageiro == null) {
             return "ERRO|" + erros.RESERVA_NAO_PREPARADA;
         }
-
+    
         if (!c.confirmarCarona(idTransacao)) {
             return "ERRO|" + erros.FALHA_AO_CONFIRMAR;
         }
-
-        if (!salvarDados()) {
-            // Recupera a pendência se a persistência falhar.
+    
+        // Registra o passageiro no histórico após o COMMIT.
+        boolean participanteAdicionado =
+                c.adicionarParticipanteHistorico(idPassageiro);
+    
+        if (!participanteAdicionado) {
+            // A reserva foi confirmada, mas não conseguimos
+            // atualizar o histórico. Tentamos reverter o COMMIT.
             boolean restaurou = c.reverterConfirmacao(
                     idTransacao, idPassageiro
             );
-
+    
             if (!restaurou) {
                 System.err.println(
                         "ERRO CRÍTICO: falha ao reverter COMMIT "
                         + idTransacao
                 );
             }
+    
+            return "ERRO|" + erros.FALHA_AO_CONFIRMAR;
+        }
+    
+        if (!salvarDados()) {
+            // Recupera a pendência se a persistência falhar.
+            boolean restaurou = c.reverterConfirmacao(
+                    idTransacao, idPassageiro
+            );
+    
+            if (restaurou && participanteAdicionado) {
+                c.removerParticipanteHistorico(idPassageiro);
+            }
 
+    
+            if (!restaurou) {
+                System.err.println(
+                        "ERRO CRÍTICO: falha ao reverter COMMIT "
+                        + idTransacao
+                );
+            }
+    
             return "ERRO|" + erros.FALHA_AO_SALVAR;
         }
-
+    
         return "OK|" + okays.RESERVA_CONFIRMADA;
     }
 
@@ -528,7 +1102,7 @@ public class servicosServidor {
             return "ERRO|" + erros.CORRIDA_NAO_ENCONTRADA;
         }
 
-        if (c.getFinalizada()) {
+        if (!c.aceitaReservas()) {
             return "ERRO|" + erros.CORRIDA_FINALIZADA;
         }
 
@@ -572,8 +1146,15 @@ public class servicosServidor {
         boolean atualizouHistorico =
                 usuarioLocal != null && registros.containsKey(usuarioLocal);
 
+        cliente.StatusHistorico statusAnterior = null;
+
         if (atualizouHistorico) {
-            registros.get(usuarioLocal).removerCorrida(idGlobal);
+            statusAnterior = registros.get(usuarioLocal)
+                .getStatusCorrida(idGlobal);
+
+            registros.get(usuarioLocal).atualizarStatusCorrida(
+                idGlobal, cliente.StatusHistorico.CANCELADA_POR_PASSAGEIRO
+            );
         }
 
         // Persiste o cancelamento.
@@ -591,10 +1172,11 @@ public class servicosServidor {
                 restaurou = c.restaurarCarona(
                         idPassageiro, reserva
                 );
+                c.removerParticipanteHistorico(idPassageiro);
             }
 
-            if (atualizouHistorico) {
-                registros.get(usuarioLocal).addCorrida(idGlobal);
+            if (atualizouHistorico && statusAnterior != null) {
+                registros.get(usuarioLocal).atualizarStatusCorrida(idGlobal, statusAnterior);
             }
 
             if (!restaurou) {
@@ -639,7 +1221,7 @@ public class servicosServidor {
             return "ERRO|" + erros.ENTRADA_INVALIDA;
         }
 
-        if (c.getFinalizada()) {
+        if (!c.aceitaReservas()) {
             return "ERRO|" + erros.CORRIDA_FINALIZADA;
         }
 
@@ -696,14 +1278,221 @@ public class servicosServidor {
         return "OK|" + okays.CORRIDA_CANCELADA;
     }
 
+    public static synchronized ResultadoCancelamento cancelarCorridaMotorista(
+            String usuario, String idLocal, String idGlobal) {
 
-    public static synchronized List<String> historicoLocal(String passageiroGlobal) {
+        // Verifica se a corrida existe nesta empresa.
+        corrida c = corridas.get(idLocal);
+
+        if (c == null) {
+            return new ResultadoCancelamento(
+                "ERRO|Corrida não encontrada.",
+                List.of()
+            );
+        }
+
+        // Confere se o identificador global corresponde à corrida local.
+        String idEsperado = identificadorGlobal.gerar(empresa, idLocal);
+
+        if (!idEsperado.equals(idGlobal)) {
+            return new ResultadoCancelamento(
+                "ERRO|Identificador da corrida inválido.",
+                List.of()
+            );
+        }
+
+        // Verifica se o usuário é realmente o motorista.
+        if (!c.getmotorista().equals(usuario)) {
+            return new ResultadoCancelamento(
+                "ERRO|Apenas o motorista pode cancelar esta corrida.",
+                List.of()
+            );
+        }
+
+        // Só é permitido cancelar corridas ainda publicadas.
+        if (c.getStatus() != corrida.StatusCorrida.PUBLICADA) {
+            return new ResultadoCancelamento(
+                "ERRO|Esta corrida não pode mais ser cancelada.",
+                List.of()
+            );
+        }
+
+        // Guarda os passageiros que possuem reservas confirmadas.
+        List<String> passageirosAfetados =
+            new ArrayList<>(c.getCarona().keySet());
+
+        // Cria os snapshots antes de modificar qualquer informação.
+        corrida.EstadoCancelamento snapshotCorrida =
+            c.criarSnapshotCancelamento();
+
+        Map<String, cliente.StatusHistorico> snapshotHistoricos =
+            capturarHistoricosLocais(
+                usuario,
+                idGlobal,
+                passageirosAfetados
+            );
+
+        // Executa o cancelamento da corrida.
+        if (!c.cancelarCorrida()) {
+            return new ResultadoCancelamento(
+                "ERRO|Não foi possível cancelar a corrida.",
+                List.of()
+            );
+        }
+
+        // Atualiza o histórico do motorista.
+        cliente motoristaLocal = registros.get(usuario);
+
+        if (motoristaLocal != null) {
+            motoristaLocal.addCorrida(
+                idGlobal,
+                cliente.StatusHistorico.CANCELADA_POR_MOTORISTA
+            );
+        }
+
+        // Atualiza os históricos dos passageiros pertencentes à empresa.
+        for (cliente pessoa : registros.values()) {
+
+            if (passageirosAfetados.contains(pessoa.getIdGlobal())) {
+                pessoa.atualizarStatusCorrida(
+                    idGlobal,
+                    cliente.StatusHistorico.CANCELADA_POR_MOTORISTA
+                );
+            }
+        }
+
+        // Persiste as alterações.
+        if (!salvarDados()) {
+
+            // Se a gravação falhar, restaura o estado anterior.
+            c.restaurarEstadoCancelamento(snapshotCorrida);
+
+            restaurarHistoricosLocais(
+                idGlobal,
+                snapshotHistoricos
+            );
+
+            return new ResultadoCancelamento(
+                "ERRO|Falha ao salvar o cancelamento.",
+                List.of()
+            );
+        }
+
+        // Registra o cancelamento na blockchain.
+        if (!registrarEventoBlockchain(
+                idGlobal,
+                6,
+                "",
+                "Corrida cancelada pelo motorista")) {
+
+            System.err.println(
+                    "Cancelamento local realizado; registro blockchain pendente."
+            );
+        }
+
+        return new ResultadoCancelamento(
+            "OK|Corrida cancelada com sucesso.",
+            List.copyOf(passageirosAfetados)
+        );
+    }
+
+    public static synchronized String concluirCorridaMotorista(
+            String usuario, String idLocal, String idGlobal) {
+
+        corrida c = corridas.get(idLocal);
+
+        if (c == null) {
+            return "ERRO|Corrida não encontrada.";
+        }
+
+        String idEsperado = identificadorGlobal.gerar(empresa, idLocal);
+
+        if (!idEsperado.equals(idGlobal)) {
+            return "ERRO|Identificador da corrida inválido.";
+        }
+
+        if (!c.getmotorista().equals(usuario)) {
+            return "ERRO|Apenas o motorista pode concluir esta corrida.";
+        }
+
+        if (c.getStatus() != corrida.StatusCorrida.EM_ANDAMENTO) {
+            return "ERRO|Esta corrida não pode ser concluída.";
+        }
+
+        // Identifica os passageiros com reservas confirmadas.
+        List<String> passageirosAfetados =
+            new ArrayList<>(c.getCarona().keySet());
+
+        // Guarda os históricos anteriores.
+        Map<String, cliente.StatusHistorico> snapshotHistoricos =
+            capturarHistoricosLocais(
+                usuario,
+                idGlobal,
+                passageirosAfetados
+            );
+
+        // Altera o estado da corrida.
+        if (!c.concluirCorrida()) {
+            return "ERRO|Não foi possível concluir a corrida.";
+        }
+
+        // Atualiza o histórico do motorista.
+        cliente motoristaLocal = registros.get(usuario);
+
+        if (motoristaLocal != null) {
+            motoristaLocal.addCorrida(
+                idGlobal,
+                cliente.StatusHistorico.CONCLUIDA
+            );
+        }
+
+        // Atualiza os históricos dos passageiros locais.
+        for (cliente pessoa : registros.values()) {
+
+            if (passageirosAfetados.contains(pessoa.getIdGlobal())) {
+                pessoa.atualizarStatusCorrida(
+                    idGlobal,
+                    cliente.StatusHistorico.CONCLUIDA
+                );
+            }
+        }
+
+        // Persiste as alterações.
+        if (!salvarDados()) {
+
+            c.reverterConclusao();
+
+            restaurarHistoricosLocais(
+                idGlobal,
+                snapshotHistoricos
+            );
+
+            return "ERRO|Falha ao salvar a conclusão.";
+        }
+
+        // Registra a conclusão na blockchain.
+        if (!registrarEventoBlockchain(
+                idGlobal,
+                7,
+                "",
+                "Corrida concluída pelo motorista")) {
+
+            System.err.println(
+                    "Conclusão local realizada; registro blockchain pendente."
+            ); 
+        }
+
+        return "OK|Corrida concluída com sucesso.";
+    }
+
+
+    public static synchronized List<String> historicoLocal(String participanteGlobal) {
         List<String> resultado = new ArrayList<>();
 
         for (Map.Entry<String, corrida> entrada : corridas.entrySet()) {
             corrida c = entrada.getValue();
 
-            if (c.getCarona().containsKey(passageiroGlobal)) {
+            if (c.getParticipantesHistoricos().contains(participanteGlobal)) {
                 String registro = "DIRETA;"
                         + identificadorGlobal.gerar(empresa, entrada.getKey()) + ";"
                         + c.getOrigem() + ";"
@@ -720,58 +1509,102 @@ public class servicosServidor {
         return resultado;
     }
 
-    public static synchronized boolean registrarHistoricoComposto(
-        String passageiroGlobal,
-        List<String> idsCorridas) {
+    public static synchronized boolean atualizarHistoricoLocal(String usuario, String idGlobal,
+            cliente.StatusHistorico novoStatus) {
 
-        cliente passageiro = null;
-
-        // Localiza o passageiro pelo identificador global.
-        for (cliente c : registros.values()) {
-            if (c.getIdGlobal().equals(passageiroGlobal)) {
-                passageiro = c;
-                break;
-            }
-        }
+        cliente passageiro = registros.get(usuario);
 
         if (passageiro == null) {
             return false;
         }
 
-        // Guarda quais IDs foram adicionados para permitir rollback.
-        List<String> adicionados = new ArrayList<>();
+        cliente.StatusHistorico statusAnterior =
+                passageiro.getStatusCorrida(idGlobal);
 
-        for (String id : idsCorridas) {
-            if (!passageiro.getCorridas().contains(id)) {
-                passageiro.addCorrida(id);
-                adicionados.add(id);
-            }
-        }
+        passageiro.addCorrida(idGlobal, novoStatus);
 
-        // Persiste o histórico atualizado.
         if (salvarDados()) {
             return true;
         }
 
-        // Se a persistência falhar, desfaz as alterações em memória.
-        for (String id : adicionados) {
-            passageiro.removerCorrida(id);
+        // Restaura o estado anterior do histórico.
+        if (statusAnterior == null) {
+            passageiro.removerCorrida(idGlobal);
+        } else {
+            passageiro.addCorrida(idGlobal, statusAnterior);
         }
 
         return false;
     }
 
-    // Remove do histórico todas as etapas de uma reserva composta.
-    public synchronized static boolean removerHistoricoComposto(
-            String passageiroGlobal,
-            List<String> idsCorridas) {
+    public static synchronized boolean registrarHistoricoComposto(
+            String passageiroGlobal, List<String> idsCorridas) {
 
         if (passageiroGlobal == null || passageiroGlobal.isBlank()
                 || idsCorridas == null || idsCorridas.isEmpty()) {
             return false;
         }
 
+        cliente passageiro = null;
+
         // Localiza o passageiro pelo identificador global.
+        for (cliente c : registros.values()) {
+            if (c.getIdGlobal().equals(passageiroGlobal)) {
+                passageiro = c;
+                break;
+            }
+        }
+
+        if (passageiro == null) {
+            return false;
+        }
+
+        // Guarda os status anteriores das etapas envolvidas.
+        Map<String, cliente.StatusHistorico> statusAnteriores =
+                new HashMap<>();
+
+        for (String id : idsCorridas) {
+            statusAnteriores.put(
+                id,
+                passageiro.getStatusCorrida(id)
+            );
+
+            passageiro.addCorrida(
+                id,
+                cliente.StatusHistorico.RESERVADA
+            );
+        }
+
+        if (salvarDados()) {
+            return true;
+        }
+
+        // Restaura cada etapa ao estado anterior.
+        for (String id : idsCorridas) {
+            cliente.StatusHistorico anterior = statusAnteriores.get(id);
+
+            if (anterior == null) {
+                passageiro.removerCorrida(id);
+            } else {
+                passageiro.addCorrida(id, anterior);
+            }
+        }
+
+        return false;
+    }
+
+    // Atualiza o histórico de todas as etapas de uma reserva composta.
+    public synchronized static boolean removerHistoricoComposto(
+            String passageiroGlobal,
+            List<String> idsCorridas,
+            cliente.StatusHistorico novoStatus) {
+
+        if (passageiroGlobal == null || passageiroGlobal.isBlank()
+                || idsCorridas == null || idsCorridas.isEmpty()
+                || novoStatus == null) {
+            return false;
+        }
+
         cliente passageiro = null;
 
         for (cliente c : registros.values()) {
@@ -785,23 +1618,85 @@ public class servicosServidor {
             return false;
         }
 
-        // Guarda o histórico original para eventual rollback.
-        List<String> historicoOriginal =
-                new ArrayList<>(passageiro.getCorridas());
+        // Guarda os registros anteriores para possibilitar rollback.
+        Map<String, cliente.StatusHistorico> statusAnteriores =
+                new HashMap<>();
 
-        // Remove as corridas pertencentes à composta.
-        passageiro.getCorridas().removeAll(idsCorridas);
+        for (String id : idsCorridas) {
 
-        // Persiste a alteração.
-        if (!salvarDados()) {
+            statusAnteriores.put(
+                id,
+                passageiro.getStatusCorrida(id)
+            );
 
-            // Restaura exatamente o histórico anterior.
-            passageiro.getCorridas().clear();
-            passageiro.getCorridas().addAll(historicoOriginal);
-
-            return false;
+            passageiro.addCorrida(id, novoStatus);
         }
 
-        return true;
+        if (salvarDados()) {
+            return true;
+        }
+
+        // Se a persistência falhar, restaura os status anteriores.
+        for (String id : idsCorridas) {
+
+            cliente.StatusHistorico anterior = statusAnteriores.get(id);
+
+            if (anterior == null) {
+                passageiro.removerCorrida(id);
+            } else {
+                passageiro.addCorrida(id, anterior);
+            }
+        }
+
+        return false;
+    }
+
+    private static Map<String, cliente.StatusHistorico> capturarHistoricosLocais(
+            String usuarioMotorista,
+            String idCorridaGlobal,
+            List<String> passageirosAfetados) {
+
+        Map<String, cliente.StatusHistorico> snapshot = new HashMap<>();
+
+        for (cliente pessoa : registros.values()) {
+
+            boolean ehMotorista =
+                pessoa.getUsuario().equals(usuarioMotorista);
+
+            boolean ehPassageiro =
+                passageirosAfetados.contains(pessoa.getIdGlobal());
+
+            if (ehMotorista || ehPassageiro) {
+                snapshot.put(
+                    pessoa.getUsuario(),
+                    pessoa.getStatusCorrida(idCorridaGlobal)
+                );
+            }
+        }
+
+        return snapshot;
+    }
+
+    private static void restaurarHistoricosLocais(
+            String idCorridaGlobal,
+            Map<String, cliente.StatusHistorico> snapshot) {
+
+        for (Map.Entry<String, cliente.StatusHistorico> entrada
+                : snapshot.entrySet()) {
+
+            cliente pessoa = registros.get(entrada.getKey());
+
+            if (pessoa == null) {
+                continue;
+            }
+
+            cliente.StatusHistorico statusAnterior = entrada.getValue();
+
+            if (statusAnterior == null) {
+                pessoa.removerCorrida(idCorridaGlobal);
+            } else {
+                pessoa.addCorrida(idCorridaGlobal, statusAnterior);
+            }
+        }
     }
 }

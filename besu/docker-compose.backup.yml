@@ -1,0 +1,92 @@
+
+services:
+  node-a:
+    image: hyperledger/besu:latest
+    container_name: vaijunto-node-a
+    restart: unless-stopped
+    volumes:
+      - ./genesis.json:/config/genesis.json:ro
+      - ./node-a/data:/data
+    command:
+      - --data-path=/data
+      - --genesis-file=/config/genesis.json
+      - --node-private-key-file=/data/key
+      - --p2p-host=172.30.0.2
+      - --p2p-port=30303
+      - --rpc-http-enabled
+      - --rpc-http-host=0.0.0.0
+      - --rpc-http-port=8545
+      - --rpc-http-api=ETH,NET,WEB3,QBFT
+      - --host-allowlist=*
+      - --rpc-http-cors-origins=all
+    networks:
+      default:
+        ipv4_address: 172.30.0.2
+    ports:
+      - "8545:8545"
+      - "30303:30303/tcp"
+      - "30303:30303/udp"
+
+  node-b:
+    image: hyperledger/besu:latest
+    container_name: vaijunto-node-b
+    restart: unless-stopped
+    volumes:
+      - ./genesis.json:/config/genesis.json:ro
+      - ./node-b/data:/data
+    command:
+      - --data-path=/data
+      - --genesis-file=/config/genesis.json
+      - --node-private-key-file=/data/key
+      - --p2p-host=172.30.0.3
+      - --p2p-port=30303
+      - --bootnodes=enode://503edae0c166f1f7b98b680b10ef193f47c5b470fea17850c5ebda9621d6d32ad188248c64b233da4f692f02de08dc34293be3a18037d3f4c9700dbfd198f227@172.30.0.2:30303
+      - --rpc-http-enabled
+      - --rpc-http-host=0.0.0.0
+      - --rpc-http-port=8545
+      - --rpc-http-api=ETH,NET,WEB3,QBFT
+      - --host-allowlist=*
+      - --rpc-http-cors-origins=all
+    networks:
+      default:
+        ipv4_address: 172.30.0.3
+    ports:
+      - "8546:8545"
+      - "30304:30303/tcp"
+      - "30304:30303/udp"
+
+  node-c:
+    image: hyperledger/besu:latest
+    container_name: vaijunto-node-c
+    restart: unless-stopped
+    volumes:
+      - ./genesis.json:/config/genesis.json:ro
+      - ./node-c/data:/data
+    command:
+      - --data-path=/data
+      - --genesis-file=/config/genesis.json
+      - --node-private-key-file=/data/key
+      - --p2p-host=172.30.0.4
+      - --p2p-port=30303
+      - --bootnodes=enode://503edae0c166f1f7b98b680b10ef193f47c5b470fea17850c5ebda9621d6d32ad188248c64b233da4f692f02de08dc34293be3a18037d3f4c9700dbfd198f227@172.30.0.2:30303
+      - --rpc-http-enabled
+      - --rpc-http-host=0.0.0.0
+      - --rpc-http-port=8545
+      - --rpc-http-api=ETH,NET,WEB3,QBFT
+      - --host-allowlist=*
+      - --rpc-http-cors-origins=all
+    networks:
+      default:
+        ipv4_address: 172.30.0.4
+    ports:
+      - "8547:8545"
+      - "30305:30303/tcp"
+      - "30305:30303/udp"
+
+networks:
+  default:
+    name: vaijunto-besu
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.30.0.0/24

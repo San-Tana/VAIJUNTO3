@@ -1,0 +1,13 @@
+# Dados privados dos validadores Besu
+besu/networkFiles/keys/
+besu/node-a/data/key
+besu/node-b/data/key
+besu/node-c/data/key
+
+# Dados locais da blockchain
+besu/node-a/data/database/
+besu/node-b/data/database/
+besu/node-c/data/database/
+
+# Carteiras e credenciais da aplicação
+wallets/

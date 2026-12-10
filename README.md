@@ -1,193 +1,119 @@
-# VAIJUNTO - Consórcio de Caronas
+# VAIJUNTO3 — Consórcio Distribuído de Caronas
 
-O VaiJunto é um sistema cliente-servidor distribuído para gerenciamento de caronas compartilhadas. Originalmente um sistema centralizado, o VaiJunto evoluiu para um **consórcio de empresas independentes**. Cada empresa mantém seu próprio servidor, seus próprios usuários e caronas.
+## Apresentação
 
-Os clientes se conectam ao servidor de sua respectiva empresa via protocolo textual sobre TCP/IP. Os servidores, por sua vez, comunicam-se entre si através de uma **API REST**, permitindo que passageiros reservem itinerários compostos por trechos de empresas diferentes de forma transparente e atômica, utilizando o protocolo de *Two-Phase Commit* (2PC) simplificado.\
-\
-Você pode acessar o repositório original por este link: https://github.com/San-Tana/VAIJUNTO
+O VaiJunto é um sistema cliente-servidor distribuído para gerenciamento de caronas compartilhadas. Originalmente desenvolvido como um sistema centralizado, o projeto evoluiu para um consórcio de empresas independentes e, em sua terceira versão, passou a incorporar uma blockchain privada para gerenciamento de identidades, créditos, transações financeiras e registros de corridas.
 
-## Estrutura do projeto
+Cada empresa mantém seu próprio servidor, seus usuários, suas corridas e seus dados locais, permitindo que passageiros realizem reservas envolvendo diferentes empresas de maneira integrada.
 
-A estrutura principal do projeto é:
+O sistema combina comunicação TCP/IP, APIs REST, persistência JSON, contratos inteligentes e mecanismos de transações distribuídas inspirados no protocolo Two-Phase Commit (2PC).
+
+**Repositório original:** https://github.com/San-Tana/VAIJUNTO
 
-```
-VAIJUNTO/
-├── Dockerfile
-├── Makefile
-├── README.md
-├── dados/ (gerado automaticamente para persistência)
-├── lib/
-│   └── gson-2.15.0.jar
-├── vaijunto/
-│   └── src/
-│       ├── App/
-│       │   ├── Aplicacao.java
-│       │   └── servicosClient.java
-│       │
-│       ├── model/
-│       │   ├── cliente.java
-│       │   ├── corrida.java
-│       │   ├── corridaComposta.java
-│       │   ├── identificadorGlobal.java
-│       │   └── ... (outras classes de modelo)
-│       │
-│       ├── Server/
-│       │   ├── Consorcio.java
-│       │   ├── PersistenciaJson.java
-│       │   ├── servicosServidor.java
-│       │   └── Servidor.java
-│       │
-│       └── Test/
-│           ├── TesteConcorrencia.java
-│           ├── TesteConcorrenciaComposta.java
-│           ├── TesteIntegracao.java
-│           └── TesteReservaComposta.java
-│
-└── out/
+---
+
+## 1. Evolução do projeto
 
-```
+### VAIJUNTO — Sistema centralizado
+
+- Arquitetura cliente-servidor.
+- Comunicação por sockets TCP/IP.
+- Cadastro e autenticação de usuários.
+- Registro de motoristas e veículos.
+- Publicação, busca e reserva de caronas.
 
-De forma geral:
+### VAIJUNTO2 — Consórcio distribuído
 
-* `App/`: aplicação interativa do cliente (passageiro/motorista).
+- Independência operacional entre empresas.
+- Comunicação entre servidores por API REST.
+- Identificadores globais de usuários e corridas.
+- Busca distribuída de itinerários.
+- Reservas diretas e compostas.
+- Protocolo de preparação, confirmação e aborto de reservas.
+- Persistência local em JSON.
+- Execução dos servidores em containers Docker.
 
-* `Server/`: servidor da empresa, API REST do consórcio, controle de transações e persistência.
+### VAIJUNTO3 — Integração blockchain
 
-* `model/`: classes que representam os dados e lógica de negócio.
+A terceira versão amplia a arquitetura distribuída com uma camada blockchain responsável por registrar identidades, operações financeiras e eventos relacionados às corridas.
 
-* `Test/`: testes automatizados de integração, carga e concorrência remota.
+Entre as principais funcionalidades e alterações estão:
 
-* `lib/`: dependências externas (Gson para serialização JSON).
+- Blockchain privada utilizando Hyperledger Besu.
+- Consenso QBFT com três validadores.
+- Contratos inteligentes desenvolvidos em Solidity.
+- Integração Java com a blockchain utilizando Web3j.
+- Gerenciamento de carteiras administrativas, empresariais e individuais.
+- Autorização institucional das empresas.
+- Sistema de créditos VAIJUNTO.
+- Consulta de saldo e aquisição simulada de créditos.
+- Comprometimento financeiro durante reservas.
+- Cancelamentos com reembolso integral ou parcial.
+- Registro de participantes na blockchain.
+- Avaliações, reputação e contestações.
+- Registro de ocorrências e ausências alegadas.
+- Autenticação por tokens de sessão.
+- Reconciliação de operações distribuídas pendentes.
+- Persistência compartilhada entre o ambiente local e os containers.
+- Migração para Java 25 e Maven.
 
-* `Dockerfile` & `Makefile`: orquestração do ambiente distribuído.
+---
 
-## Requisitos
+## 2. Tecnologias utilizadas
 
-* Docker
+| Tecnologia | Finalidade |
+|---|---|
+| Java 25 | Implementação da aplicação |
+| Maven | Compilação e gerenciamento de dependências |
+| Docker | Isolamento dos servidores |
+| Docker Compose | Orquestração da blockchain |
+| GNU Make | Automação da execução |
+| Hyperledger Besu | Blockchain privada |
+| QBFT | Mecanismo de consenso |
+| Solidity | Contratos inteligentes |
+| Web3j 6.1.0 | Integração Java com a blockchain |
+| Gson 2.13.2 | Serialização e persistência JSON |
+| TCP/IP | Comunicação cliente-servidor |
+| REST/HTTP | Comunicação entre empresas |
+| JUnit 5 | Infraestrutura de testes |
 
-* Make
+---
 
-* Java/JDK (versão 17+) para compilar e executar clientes/testes.
+## 3. Arquitetura do sistema
 
-Para verificar se estão disponíveis, acesse o terminal e digite:
+O sistema é dividido em três camadas principais:
 
-```
-docker --version
-make --version
-java -version
+- **Aplicação cliente:** interface interativa utilizada pelos passageiros e motoristas.
+- **Consórcio de empresas:** servidores responsáveis pelo gerenciamento das corridas, usuários e reservas distribuídas.
+- **Blockchain:** infraestrutura compartilhada responsável pelos registros de identidade, operações financeiras e eventos.
 
-```
+```mermaid
+flowchart TD
+    Cliente[Aplicação Cliente]
 
-## Arquitetura Docker e Makefile
+    Cliente -->|TCP| A[EMP_A]
+    Cliente -->|TCP| B[EMP_B]
+    Cliente -->|TCP| C[EMP_C]
 
-Para simular o consórcio de maneira realista, o sistema utiliza o Docker para rodar cada servidor de empresa em um ambiente isolado. O `Makefile` orquestra uma **Rede local,**  permitindo que as empresas se descubram e comuniquem por nome de host (ex: `localhost:8082`), enquanto mapeiam portas diferentes para a sua máquina local (`5000`, `5001`, `5002` para TCP).
+    A <-->|REST| B
+    B <-->|REST| C
+    C <-->|REST| A
 
-### Compilando o Projeto
+    A --> Blockchain
+    B --> Blockchain
+    C --> Blockchain
 
-Na raiz do projeto, execute:
+    subgraph Blockchain[Blockchain Privada Besu]
+        NA[Validador A]
+        NB[Validador B]
+        NC[Validador C]
 
-```
-make build
+        NA <--> NB
+        NB <--> NC
+        NC <--> NA
 
-```
+        Contrato[ContratoVAIJUNTO]
+        Ocorrencias[RegistroOcorrencias]
+    end
 
-*Isso compilará todas as classes Java incluindo a dependência do Gson e criará a imagem Docker do servidor.*
-
-## Executando o Consórcio (Servidores)
-
-Você pode levantar as instâncias das três empresas (EMP_A, EMP_B, EMP_C) em terminais separados, podendo acompanhar os logs (como sincronização REST e *Gossip*) em tempo real. Abra três terminais distintos e execute um comando em cada:
-
-* Terminal 1: `make run-a`
-
-* Terminal 2: `make run-b`
-
-* Terminal 3: `make run-c`
-
-Para limpar a rede virtual:
-
-```
-make clean
-
-```
-
-## Executando o Cliente Interativo
-
-O cliente deve se conectar a um dos servidores ativos do consórcio através do protocolo TCP.
-*Nota: É necessário incluir o Gson no classpath.*
-
-Execute a aplicação informando o `host` e a `porta TCP` do servidor desejado.
-
-Para conectar à **EMP_A**:
-
-```
-java -cp "out:lib/gson-2.15.0.jar" vaijunto.src.App.Aplicacao localhost 5000
-
-```
-
-Para conectar à **EMP_B**:
-
-```
-java -cp "out:lib/gson-2.15.0.jar" vaijunto.src.App.Aplicacao localhost 5001
-
-```
-
-(No Windows, substitua o separador `:` por `;` no `-cp`)*.*
-
-## Testes de Concorrência Distribuída
-
-Os testes automatizados simulam dezenas de passageiros tentando reservar as mesmas vagas (gargalos) simultaneamente a partir de empresas distintas. Eles provam a eficácia da exclusão mútua distribuída e do algoritmo de **Two-Phase Commit (2PC)** na prevenção de *overbooking* e falhas parciais.
-
-Com o consórcio em execução (`make start-all`), execute em um terminal separado:
-
-**Teste de Concorrência Simples (Uma Corrida Direta, 3 servidores disputando):**
-
-```
-java -cp "out:lib/gson-2.15.0.jar" vaijunto.src.Test.TesteConcorrencia
-
-```
-
-**Teste de Concorrência Composta (Múltiplos Trechos, 2PC):**
-
-```
-java -cp "out:lib/gson-2.15.0.jar" vaijunto.src.Test.TesteConcorrenciaComposta
-
-```
-
-### Injeção de Falhas (Chaos Testing)
-
-Para testar a resiliência do consórcio a falhas, durante a execução de um teste ou através da aplicação cliente, você pode derrubar abruptamente um dos servidores em outro terminal e o sistema garantirá que nenhuma vaga em `EMP_A` ou `EMP_C` fique travada em estado `PREPARADA` pela metade, abortando transações em andamento de forma segura.
-
-## Comunicação Cliente-Servidor (TCP)
-
-O cliente e o servidor da empresa comunicam-se via Sockets. O protocolo segue a estrutura:
-`OPERACAO|usuario|dados`
-
-Novos comandos adicionados no Consórcio:
-
-* `RESERVAR|usuario|ID_GLOBAL;origem;destino`: Solicita reserva direta global.
-
-* `RESERVAR_COMPOSTA|usuario|ID_COMPOSTO`: Inicia transação distribuída (2PC).
-
-## Comunicação Servidor-Servidor (REST)
-
-Para garantir independência comercial e driblar firewalls, os servidores se comunicam através da porta HTTP interna usando JSON.
-
-**Principais Endpoints (`Consorcio.java`):**
-
-* `GET /api/status`: Identidade da empresa.
-
-* `GET /api/index`: Fotografia (Snapshot) do índice de rotas.
-
-* `POST /api/atualizar`: Gatilho de sincronização (Gossip Protocol).
-
-* `GET /api/corridas`: Consulta o estado atual (Vagas, Preço).
-
-* `POST /api/reserva/preparar`: Fase 1 do 2PC (Bloqueio de recursos).
-
-* `POST /api/reserva/confirmar`: Fase 2 do 2PC (Confirmação).
-
-* `POST /api/reserva/abortar`: Rollback da Fase 1 em caso de conflitos de rede ou concorrência.
-
-## Persistência de Dados
-
-A classe `PersistenciaJson.java` salva o estado do servidor periodicamente na pasta `dados/`. O salvamento utiliza um arquivo `.tmp` intermediário aliado ao `StandardCopyOption.ATOMIC_MOVE` para garantir que um crash de energia nunca corrompa o arquivo de banco de dados oficial da empresa, mantendo o estado das reservas seguro entre reinicializações.
+    A --> DA

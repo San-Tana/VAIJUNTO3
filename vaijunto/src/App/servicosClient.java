@@ -188,7 +188,7 @@ public class servicosClient {
 
             if (tipo.equals("DIRETA")) {
 
-                if (dados.length != 8) {
+                if (dados.length != 9) {
                     System.out.println("Dados da corrida inválidos.");
                     continue;
                 }
@@ -201,8 +201,18 @@ public class servicosClient {
                 System.out.println("Destino: " + dados[3]);
                 System.out.println("Preço: R$ " + dados[4]);
                 System.out.println("Horário: " + dia);
-                System.out.println("Motorista: " + dados[6]);
+                System.out.println("ID global do motorista: " + dados[6]);
                 System.out.println("Vagas disponíveis: " + dados[7]);
+
+                System.out.println("Participantes:");
+                
+                String[] participantes = dados[8].split("#", -1);
+                
+                for (String participante : participantes) {
+                    System.out.println("  - " + participante);
+                }
+                
+                
 
             } else {
 
@@ -235,7 +245,7 @@ public class servicosClient {
                     System.out.println("  Destino: " + etapa[2]);
                     System.out.println("  Preço: R$ " + etapa[3]);
                     System.out.println("  Horário: " + dia);
-                    System.out.println("  Motorista: " + etapa[5]);
+                    System.out.println("  ID global do motorista: " + etapa[5]);
                     System.out.println("  Vagas disponíveis: " + etapa[6]);
                 }
             }

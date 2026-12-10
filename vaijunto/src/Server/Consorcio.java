@@ -24,7 +24,7 @@ import java.util.*;
 import java.util.concurrent.*;
 import java.time.LocalDateTime;
 import java.math.BigInteger;
-import vaijunto.src.Blockchain.ServicoBlockchain;
+
 import org.web3j.protocol.core.methods.response.TransactionReceipt;
 
 public final class Consorcio {
@@ -134,28 +134,77 @@ public final class Consorcio {
         String passageiro,
         List<TrechoDisponivel> etapas,
         List<String> etapasConfirmadas,
+        List<String> etapasCanceladas,
         String estado,
-        String hashTransacaoBlockchain
+        String hashTransacaoBlockchain,
+        String hashCancelamentoBlockchain
     ) {
-        // Mantém compatibilidade com chamadas que utilizam
-        // o construtor antigo, com quatro argumentos.
+    
+        // Compatibilidade com o construtor antigo de quatro parâmetros.
         public ReservaComposta(
-            String idComposta,
-            String transacaoId,
-            String passageiro,
-            List<TrechoDisponivel> etapas
-        ) {
+                String idComposta,
+                String transacaoId,
+                String passageiro,
+                List<TrechoDisponivel> etapas) {
+    
             this(
                 idComposta,
                 transacaoId,
                 passageiro,
                 etapas,
                 new ArrayList<>(),
+                new ArrayList<>(),
                 "PREPARADA",
+                null,
                 null
             );
         }
-    }  
+    
+        // Compatibilidade com o construtor antigo de sete parâmetros.
+        public ReservaComposta(
+                String idComposta,
+                String transacaoId,
+                String passageiro,
+                List<TrechoDisponivel> etapas,
+                List<String> etapasConfirmadas,
+                String estado,
+                String hashTransacaoBlockchain) {
+    
+            this(
+                idComposta,
+                transacaoId,
+                passageiro,
+                etapas,
+                etapasConfirmadas,
+                new ArrayList<>(),
+                estado,
+                hashTransacaoBlockchain,
+                null
+            );
+        }
+    
+        // Protege contra campos nulos em snapshots antigos.
+        public ReservaComposta {
+            if (etapasConfirmadas == null) {
+                etapasConfirmadas = new ArrayList<>();
+            }
+    
+            if (etapasCanceladas == null) {
+                etapasCanceladas = new ArrayList<>();
+            }
+        }
+    }
+    
+    
+
+    // Representa a posição de uma corrida dentro de uma reserva financeira.
+    public record DadosTrechoReserva(
+            String transacaoId,
+            String passageiro,
+            String idCorrida,
+            int indice,
+            String estado
+    ) {}
 
     private record RespostaReserva(String resposta) {}
 
@@ -228,6 +277,8 @@ public final class Consorcio {
         servidor.createContext("/api/reserva/confirmar", this::confirmarReserva);
         servidor.createContext("/api/reserva/abortar", this::abortarReserva);
         servidor.createContext("/api/reserva/cancelar", this::cancelarReservaComposta);
+
+        servidor.createContext("/api/reserva/trecho", this::consultarTrechoReserva);
 
         // Permite que as requisições HTTP sejam tratadas por várias threads 
         servidor.setExecutor(Executors.newFixedThreadPool(10));
@@ -458,11 +509,26 @@ public final class Consorcio {
         }
     }
 
-    private boolean persistirEstadoReserva(ReservaComposta reserva) {
-        reservasCompostas.put(reserva.idComposta(), reserva);
-        return servicosServidor.salvarDados();
+    private synchronized boolean persistirEstadoReserva(
+            ReservaComposta reserva) {
+    
+        ReservaComposta anterior =
+                reservasCompostas.put(reserva.idComposta(), reserva);
+    
+        if (servicosServidor.salvarDados()) {
+            return true;
+        }
+    
+        // Restaura o estado anterior em memória.
+        if (anterior == null) {
+            reservasCompostas.remove(reserva.idComposta());
+        } else {
+            reservasCompostas.put(reserva.idComposta(), anterior);
+        }
+    
+        return false;
     }
-
+    
     // Recebe o snapshot e a identidade que esperamos encontrar nele
     private boolean validarSnapshot(Snapshot s, String proprietario) {
         if (s == null) {
@@ -1116,6 +1182,25 @@ public final class Consorcio {
                 + reserva.transacaoId()
         );
     }
+
+    private ReservaComposta atualizarEstadoCancelamento(
+            ReservaComposta reserva,
+            String novoEstado,
+            List<String> etapasCanceladas,
+            String hashCancelamento) {
+    
+        return new ReservaComposta(
+            reserva.idComposta(),
+            reserva.transacaoId(),
+            reserva.passageiro(),
+            reserva.etapas(),
+            reserva.etapasConfirmadas(),
+            new ArrayList<>(etapasCanceladas),
+            novoEstado,
+            reserva.hashTransacaoBlockchain(),
+            hashCancelamento
+        );
+    }
     
     
     
@@ -1369,13 +1454,19 @@ public final class Consorcio {
 
                 etapasCompostas.add(idGlobal);
                 precoTotal += detalhes.preco();
+                
+                String motoristaGlobal = identificadorGlobal.gerar(
+                    detalhes.empresa(),
+                    detalhes.motorista()
+                );
+
 
                 String dados = idGlobal + ";"
                     + etapa.origem() + ";"
                     + etapa.destino() + ";"
                     + detalhes.preco() + ";"
                     + detalhes.horario() + ";"
-                    + detalhes.motorista() + ";"
+                    + motoristaGlobal + ";"
                     + detalhes.vagas();
 
                 dadosEtapas.add(dados);
@@ -2755,146 +2846,368 @@ public final class Consorcio {
         }
     }
 
-    // Cancela todas as etapas de uma reserva composta.
     public synchronized String cancelarComposta(
             String usuario, String idComposta) {
-
+    
         if (vazio(usuario) || vazio(idComposta)) {
             return "ERRO|" + erros.BUSCA_INVALIDA;
         }
-
+    
         ReservaComposta reserva = reservasCompostas.get(idComposta);
-
+    
         if (reserva == null) {
             return "ERRO|" + erros.CORRIDA_NAO_RESERVADA;
         }
-
+    
         String passageiro = identificadorGlobal.gerar(empresa, usuario);
-
+    
         if (!reserva.passageiro().equals(passageiro)) {
             return "ERRO|" + erros.CORRIDA_NAO_RESERVADA;
         }
-
+    
+        // Se já foi cancelada, não executa novamente.
+        if ("CANCELADA".equals(reserva.estado())) {
+            return "OK|" + okays.CORRIDA_CANCELADA;
+        }
+    
+        cliente passageiroLocal =
+                servicosServidor.obterClienteLocal(usuario);
+    
+        if (passageiroLocal == null) {
+            return "ERRO|" + erros.FALHA_NA_RESERVA;
+        }
+    
+        /*
+         * FASE 1: CANCELAMENTO FINANCEIRO
+         */
+    
+        if ("CONFIRMADA".equals(reserva.estado())) {
+    
+            // Persiste a intenção antes de enviar a transação.
+            ReservaComposta pendente = atualizarEstadoCancelamento(
+                reserva,
+                "CANCELAMENTO_PENDENTE",
+                reserva.etapasCanceladas(),
+                null
+            );
+    
+            if (!persistirEstadoReserva(pendente)) {
+                return "ERRO|" + erros.FALHA_AO_SALVAR;
+            }
+    
+            reserva = pendente;
+    
+            try (ServicoBlockchain blockchain =
+                    servicosServidor.criarBlockchain()) {
+    
+                TransactionReceipt recibo =
+                        blockchain.cancelarReserva(
+                            passageiroLocal,
+                            reserva.transacaoId()
+                        );
+    
+                String hash = recibo.getTransactionHash();
+    
+                ReservaComposta financeiroConfirmado =
+                        atualizarEstadoCancelamento(
+                            reserva,
+                            "CANCELAMENTO_FINANCEIRO_CONFIRMADO",
+                            reserva.etapasCanceladas(),
+                            hash
+                        );
+    
+                if (!persistirEstadoReserva(financeiroConfirmado)) {
+                    return "ERRO|" + erros.FALHA_AO_SALVAR;
+                }
+    
+                reserva = financeiroConfirmado;
+    
+            } catch (
+                ServicoBlockchain.ResultadoTransacaoDesconhecidoException e
+            ) {
+    
+                String hash = e.getHashTransacao();
+    
+                ReservaComposta atualizada =
+                        atualizarEstadoCancelamento(
+                            reserva,
+                            "CANCELAMENTO_PENDENTE",
+                            reserva.etapasCanceladas(),
+                            hash
+                        );
+    
+                if (!persistirEstadoReserva(atualizada)) {
+                    return "ERRO|" + erros.FALHA_AO_SALVAR;
+                }
+    
+                reserva = atualizada;
+    
+                // Sem hash, não temos como consultar nem reenviar com segurança.
+                if (hash == null || hash.isBlank()) {
+                    return "ERRO|" + erros.RESERVA_PARCIAL;
+                }
+    
+                // Tenta descobrir o resultado da transação.
+                try (ServicoBlockchain blockchain =
+                        servicosServidor.criarBlockchain()) {
+    
+                    ServicoBlockchain.EstadoConsultaTransacao estado =
+                            blockchain.consultarEstadoTransacao(hash);
+    
+                    if (estado ==
+                            ServicoBlockchain.EstadoConsultaTransacao.PENDENTE) {
+                        return "ERRO|" + erros.RESERVA_PARCIAL;
+                    }
+    
+                    if (estado ==
+                            ServicoBlockchain.EstadoConsultaTransacao.REJEITADA) {
+                        return "ERRO|" + erros.FALHA_NA_RESERVA;
+                    }
+    
+                    ReservaComposta financeiroConfirmado =
+                            atualizarEstadoCancelamento(
+                                reserva,
+                                "CANCELAMENTO_FINANCEIRO_CONFIRMADO",
+                                reserva.etapasCanceladas(),
+                                hash
+                            );
+    
+                    if (!persistirEstadoReserva(financeiroConfirmado)) {
+                        return "ERRO|" + erros.FALHA_AO_SALVAR;
+                    }
+    
+                    reserva = financeiroConfirmado;
+    
+                } catch (Exception erro) {
+    
+                    System.err.println(
+                        "Não foi possível consultar o cancelamento financeiro: "
+                        + hash
+                    );
+    
+                    return "ERRO|" + erros.RESERVA_PARCIAL;
+                }
+    
+            } catch (Exception e) {
+    
+                // Falha conhecida: não houve confirmação financeira.
+                System.err.println(
+                    "Falha no cancelamento financeiro da reserva "
+                    + idComposta + ": " + e.getMessage()
+                );
+    
+                ReservaComposta restaurada =
+                        atualizarEstadoCancelamento(
+                            reserva,
+                            "CONFIRMADA",
+                            reserva.etapasCanceladas(),
+                            null
+                        );
+    
+                persistirEstadoReserva(restaurada);
+    
+                return "ERRO|" + erros.FALHA_NA_RESERVA;
+            }
+    
+        } else if ("CANCELAMENTO_PENDENTE".equals(reserva.estado())) {
+    
+            String hash = reserva.hashCancelamentoBlockchain();
+    
+            // Não reenviar uma transação cujo resultado é desconhecido.
+            if (hash == null || hash.isBlank()) {
+                return "ERRO|" + erros.RESERVA_PARCIAL;
+            }
+    
+            try (ServicoBlockchain blockchain =
+                    servicosServidor.criarBlockchain()) {
+    
+                ServicoBlockchain.EstadoConsultaTransacao estado =
+                        blockchain.consultarEstadoTransacao(hash);
+    
+                if (estado ==
+                        ServicoBlockchain.EstadoConsultaTransacao.PENDENTE) {
+                    return "ERRO|" + erros.RESERVA_PARCIAL;
+                }
+    
+                if (estado ==
+                        ServicoBlockchain.EstadoConsultaTransacao.REJEITADA) {
+                    return "ERRO|" + erros.FALHA_NA_RESERVA;
+                }
+    
+                ReservaComposta financeiroConfirmado =
+                        atualizarEstadoCancelamento(
+                            reserva,
+                            "CANCELAMENTO_FINANCEIRO_CONFIRMADO",
+                            reserva.etapasCanceladas(),
+                            hash
+                        );
+    
+                if (!persistirEstadoReserva(financeiroConfirmado)) {
+                    return "ERRO|" + erros.FALHA_AO_SALVAR;
+                }
+    
+                reserva = financeiroConfirmado;
+    
+            } catch (Exception e) {
+    
+                System.err.println(
+                    "Falha ao consultar transação de cancelamento: " + hash
+                );
+    
+                return "ERRO|" + erros.RESERVA_PARCIAL;
+            }
+        }
+    
+        // Não permite propagar o cancelamento sem confirmação financeira.
+        if (!"CANCELAMENTO_FINANCEIRO_CONFIRMADO".equals(reserva.estado())) {
+            return "ERRO|" + erros.FALHA_NA_RESERVA;
+        }
+    
+        /*
+         * FASE 2: CANCELAMENTO DAS ETAPAS
+         */
+    
         List<TrechoDisponivel> etapas = reserva.etapas();
-        
-
-        // Cancela as etapas na ordem inversa.
+    
+        List<String> etapasCanceladas =
+                new ArrayList<>(reserva.etapasCanceladas());
+    
         for (int i = etapas.size() - 1; i >= 0; i--) {
-
+    
             TrechoDisponivel etapa = etapas.get(i);
-            Detalhes detalhes = etapa.detalhes();
-
-            if (detalhes == null || vazio(detalhes.id())) {
+    
+            if (etapa == null
+                    || etapa.detalhes() == null
+                    || vazio(etapa.detalhes().id())) {
                 return "ERRO|" + erros.ETAPA_INVALIDA;
             }
-
-            String idGlobal = detalhes.id();
+    
+            String idGlobal = etapa.detalhes().id();
+    
+            // Não repete etapas já processadas.
+            if (etapasCanceladas.contains(idGlobal)) {
+                continue;
+            }
+    
             String proprietario;
             String idLocal;
-
+    
             try {
-                proprietario = identificadorGlobal.obterEmpresa(idGlobal);
-                idLocal = identificadorGlobal.obterIdLocal(idGlobal);
-
+                proprietario =
+                        identificadorGlobal.obterEmpresa(idGlobal);
+    
+                idLocal =
+                        identificadorGlobal.obterIdLocal(idGlobal);
+    
             } catch (RuntimeException e) {
                 return "ERRO|" + erros.CORRIDA_NAO_ENCONTRADA;
             }
-
-            SolicitacaoTransacao solicitacao = new SolicitacaoTransacao(
-                reserva.transacaoId(),
-                reserva.passageiro(),
-                idGlobal,
-                etapa.origem(),
-                etapa.destino()
-            );
-
-            String resultado;
-
-            try {
-                if (empresa.equals(proprietario)) {
-
-                    resultado = servicosServidor.cancelarReservaCompostaGlobal(
+    
+            SolicitacaoTransacao solicitacao =
+                    new SolicitacaoTransacao(
                         reserva.transacaoId(),
                         reserva.passageiro(),
-                        idLocal,
                         idGlobal,
                         etapa.origem(),
                         etapa.destino()
                     );
-
+    
+            String resultado;
+    
+            try {
+    
+                if (empresa.equals(proprietario)) {
+    
+                    resultado =
+                            servicosServidor.cancelarReservaCompostaGlobal(
+                                reserva.transacaoId(),
+                                reserva.passageiro(),
+                                idLocal,
+                                idGlobal,
+                                etapa.origem(),
+                                etapa.destino()
+                            );
+    
                 } else {
-
+    
                     URI base = enderecos.get(proprietario);
-
+    
                     if (base == null) {
-                        resultado = "ERRO|" + erros.SERVIDOR_INDISPONIVEL;
+                        resultado = null;
                     } else {
                         resultado = enviarCancelamento(base, solicitacao);
                     }
                 }
-
+    
             } catch (InterruptedException e) {
-
+    
                 Thread.currentThread().interrupt();
-                resultado = "ERRO|" + erros.BUSCA_INTERROMPIDA;
-
+                resultado = null;
+    
             } catch (IOException | RuntimeException e) {
-
-                resultado = "ERRO|" + erros.SERVIDOR_INDISPONIVEL;
+    
+                resultado = null;
             }
-
+    
             if (resultado == null || !resultado.startsWith("OK|")) {
-
+    
                 System.err.println(
-                    "Falha ao cancelar a etapa " + idGlobal
-                    + " da composta " + idComposta
+                    "Falha ao cancelar etapa " + idGlobal
+                    + " da reserva " + idComposta
                 );
-
+    
                 return "ERRO|" + erros.RESERVA_PARCIAL;
             }
-            
-        }
-
-        // Todas as etapas foram canceladas.
-        if (!servicosServidor.removerHistoricoComposto(
-            reserva.passageiro(),
-            etapas.stream()
-                .map(e -> e.detalhes().id())
-                .toList(),
-            cliente.StatusHistorico.CANCELADA_POR_PASSAGEIRO)) {
-
-            System.err.println(
-                "Etapas canceladas, mas houve falha ao atualizar o histórico: "
-                + idComposta
-            );
-
-            return "ERRO|" + erros.FALHA_AO_SALVAR;
-        }
-        // Remove a reserva composta do histórico de reservas ativas.
-        reservasCompostas.remove(idComposta);
-
-        // Persiste a remoção.
-        if (!servicosServidor.salvarDados()) {
-
-            // Restaura a entrada em memória.
-            reservasCompostas.put(idComposta, reserva);
-
-            boolean restaurouHistorico =
-                    servicosServidor.registrarHistoricoComposto(
-                        reserva.passageiro(),
-                        etapas.stream()
-                            .map(e -> e.detalhes().id())
-                            .toList());
-
-            if (!restaurouHistorico) {
-                System.err.println(
-                    "ERRO CRÍTICO: não foi possível restaurar o histórico "
-                    + "da reserva composta " + idComposta);
+    
+            // Registra imediatamente o sucesso desta etapa.
+            etapasCanceladas.add(idGlobal);
+    
+            ReservaComposta atualizada =
+                    atualizarEstadoCancelamento(
+                        reserva,
+                        "CANCELAMENTO_FINANCEIRO_CONFIRMADO",
+                        etapasCanceladas,
+                        reserva.hashCancelamentoBlockchain()
+                    );
+    
+            if (!persistirEstadoReserva(atualizada)) {
+                return "ERRO|" + erros.FALHA_AO_SALVAR;
             }
-
+    
+            reserva = atualizada;
+        }
+    
+        /*
+         * FASE 3: HISTÓRICO E FINALIZAÇÃO
+         */
+    
+        List<String> idsCorridas = etapas.stream()
+                .map(e -> e.detalhes().id())
+                .toList();
+    
+        if (!servicosServidor.removerHistoricoComposto(
+                reserva.passageiro(),
+                idsCorridas,
+                cliente.StatusHistorico.CANCELADA_POR_PASSAGEIRO)) {
+    
             return "ERRO|" + erros.FALHA_AO_SALVAR;
         }
-
+    
+        ReservaComposta finalizada =
+                atualizarEstadoCancelamento(
+                    reserva,
+                    "CANCELADA",
+                    etapasCanceladas,
+                    reserva.hashCancelamentoBlockchain()
+                );
+    
+        if (!persistirEstadoReserva(finalizada)) {
+            return "ERRO|" + erros.FALHA_AO_SALVAR;
+        }
+    
+        // Mantemos o registro CANCELADA no mapa para permitir
+        // que uma repetição da solicitação seja respondida com sucesso.
+    
         return "OK|" + okays.CORRIDA_CANCELADA;
     }
 
@@ -3086,6 +3399,190 @@ public final class Consorcio {
             );
 
         responder(ex, 200, new RespostaReserva(resultado));
+    }
+
+    private void consultarTrechoReserva(HttpExchange ex)
+            throws IOException {
+    
+        if (!verificarMetodo(ex, "GET")) {
+            return;
+        }
+    
+        String query = ex.getRequestURI().getRawQuery();
+    
+        String transacaoId = parametro(query, "transacaoId");
+        String idCorrida = parametro(query, "idCorrida");
+    
+        if (vazio(transacaoId) || vazio(idCorrida)) {
+            responder(ex, 400, new Erro("PARAMETROS_INVALIDOS"));
+            return;
+        }
+    
+        // Procura a reserva pelo identificador da transação.
+        ReservaComposta encontrada = null;
+    
+        for (ReservaComposta reserva : reservasCompostas.values()) {
+    
+            if (transacaoId.equals(reserva.transacaoId())) {
+                encontrada = reserva;
+                break;
+            }
+        }
+    
+        if (encontrada == null) {
+            responder(ex, 404, new Erro("RESERVA_NAO_ENCONTRADA"));
+            return;
+        }
+    
+        // Só consultamos reservas efetivamente confirmadas.
+        if (!"CONFIRMADA".equals(encontrada.estado())) {
+            responder(ex, 409, new Erro("RESERVA_NAO_CONFIRMADA"));
+            return;
+        }
+    
+        // Procura a corrida na lista ordenada de etapas.
+        List<TrechoDisponivel> etapas = encontrada.etapas();
+    
+        if (etapas == null || etapas.isEmpty()) {
+            responder(ex, 409, new Erro("ETAPAS_INVALIDAS"));
+            return;
+        }
+    
+        int indiceEncontrado = -1;
+    
+        for (int i = 0; i < etapas.size(); i++) {
+    
+            TrechoDisponivel etapa = etapas.get(i);
+    
+            if (etapa != null
+                    && etapa.detalhes() != null
+                    && idCorrida.equals(etapa.detalhes().id())) {
+    
+                indiceEncontrado = i;
+                break;
+            }
+        }
+    
+        if (indiceEncontrado == -1) {
+            responder(ex, 404, new Erro("CORRIDA_NAO_PERTENCE_A_RESERVA"));
+            return;
+        }
+    
+        DadosTrechoReserva dados =
+                consultarTrechoLocal(transacaoId, idCorrida);
+        
+        if (dados == null) {
+            responder(ex, 404, new Erro("TRECHO_NAO_ENCONTRADO"));
+            return;
+        }
+    
+        responder(ex, 200, dados);
+    }
+
+    private DadosTrechoReserva consultarTrechoLocal(
+            String transacaoId,
+            String idCorrida
+    ) {
+    
+        for (ReservaComposta reserva : reservasCompostas.values()) {
+    
+            if (!transacaoId.equals(reserva.transacaoId())) {
+                continue;
+            }
+    
+            if (!"CONFIRMADA".equals(reserva.estado())) {
+                return null;
+            }
+    
+            List<TrechoDisponivel> etapas = reserva.etapas();
+    
+            if (etapas == null) {
+                return null;
+            }
+    
+            for (int i = 0; i < etapas.size(); i++) {
+    
+                TrechoDisponivel etapa = etapas.get(i);
+    
+                if (etapa != null
+                        && etapa.detalhes() != null
+                        && idCorrida.equals(etapa.detalhes().id())) {
+    
+                    return new DadosTrechoReserva(
+                            reserva.transacaoId(),
+                            reserva.passageiro(),
+                            idCorrida,
+                            i,
+                            reserva.estado()
+                    );
+                }
+            }
+    
+            return null;
+        }
+    
+        return null;
+    }
+
+    public DadosTrechoReserva consultarTrechoRemoto(
+            String passageiro,
+            String transacaoId,
+            String idCorrida
+    ) throws IOException, InterruptedException {
+    
+        if (vazio(passageiro)
+                || vazio(transacaoId)
+                || vazio(idCorrida)) {
+    
+            throw new IllegalArgumentException(
+                    "Dados da consulta inválidos."
+            );
+        }
+    
+        // Identifica a empresa responsável pela reserva.
+        String proprietario =
+                identificadorGlobal.obterEmpresa(passageiro);
+    
+        URI base = enderecos.get(proprietario);
+    
+        // Se a reserva pertence a este servidor,
+        // não precisamos fazer uma requisição HTTP.
+        if (empresa.equals(proprietario)) {
+            return consultarTrechoLocal(transacaoId, idCorrida);
+        }
+    
+        if (base == null) {
+            throw new IOException(
+                    "Servidor responsável pela reserva indisponível."
+            );
+        }
+    
+        String parametros =
+                "transacaoId=" + URLEncoder.encode(
+                        transacaoId, StandardCharsets.UTF_8)
+                + "&idCorrida=" + URLEncoder.encode(
+                        idCorrida, StandardCharsets.UTF_8);
+    
+        URI uri = base.resolve("/api/reserva/trecho?" + parametros);
+    
+        HttpResponse<String> resposta = get(uri);
+    
+        if (resposta.statusCode() == 404) {
+            return null;
+        }
+    
+        if (resposta.statusCode() != 200) {
+            throw new IOException(
+                    "Falha na consulta da reserva. HTTP "
+                    + resposta.statusCode()
+                    + ": " + resposta.body()
+            );
+        }
+    
+        return AdaptadorJson.ler(
+                resposta.body(),
+                DadosTrechoReserva.class
+        );
     }
 
     private boolean abortarEtapasPreparadas(List<TrechoDisponivel> preparadas, String passageiro, String transacaoId) {

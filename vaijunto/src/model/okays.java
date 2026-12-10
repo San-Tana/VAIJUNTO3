@@ -15,4 +15,8 @@ public class okays {
     public static final String RESERVA_PREPARADA = "RESERVA_PENDENTE_PREPARADA";
     public static final String RESERVA_CONFIRMADA = "RESERVA_PENDENTE_CONFIRMADA";
     public static final String RESERVA_ABORTADA = "RESERVA_PENDENTE_ABORTADA";
+    public static final String CORRIDA_CONCLUIDA = "CORRIDA CONCLUIDA";
+    public static final String CONCLUIDA_PAGAMENTO_PENDENTE = "CORRIDA CONCLUIDA, MAS EXISTEM PAGAMENTOS PENDENTES";
+    public static final String AVALIACAO_REGISTRADA = "AVALIACAO REGISTRADA";
+    public static final String CONTESTACAO_REGISTRADA = "CONTESTACAO REGISTRADA";
 }

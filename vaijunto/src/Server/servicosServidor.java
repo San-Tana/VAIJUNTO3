@@ -4,6 +4,9 @@ import java.util.List;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Map;
+
+import org.web3j.protocol.core.methods.response.TransactionReceipt;
+
 import java.util.HashMap;
 
 import java.math.BigInteger;
@@ -12,6 +15,7 @@ import java.time.ZoneId;
 
 import vaijunto.src.Blockchain.GerenciadorCarteiras;
 import vaijunto.src.Blockchain.ServicoBlockchain;
+import vaijunto.src.Blockchain.ServicoBlockchain.ResultadoTransacaoDesconhecidoException;
 import vaijunto.src.model.*;
 
 public class servicosServidor {
@@ -21,8 +25,8 @@ public class servicosServidor {
         List<String> passageirosAfetados
     ) {}
 
-
     private static String empresa;
+    private static Consorcio consorcio;
 
     private static Map<String, cliente> registros = new HashMap<String, cliente>();
     private static Map<String, corrida> corridas = new HashMap<String, corrida>();
@@ -67,6 +71,18 @@ public class servicosServidor {
             System.err.println("Falha ao carregar dados: " + e.getMessage());
             return "ERRO|" + erros.FALHA_AO_CARREGAR;
         }
+    }
+
+    public static synchronized void configurarConsorcio(
+            Consorcio instancia) {
+
+        if (instancia == null) {
+            throw new IllegalArgumentException(
+                    "Consorcio não pode ser nulo."
+            );
+        }
+
+        consorcio = instancia;
     }
 
     public static boolean salvarDados() {
@@ -259,21 +275,25 @@ public class servicosServidor {
             return "ERRO|" + erros.FALHA_AO_SALVAR;
         }
 
-        // Registra a identidade e financia o gás na blockchain.
-        try (ServicoBlockchain blockchain =
-                new ServicoBlockchain()) {
+        // Registra a identidade e a associação global na blockchain.
+        try (ServicoBlockchain blockchain = criarBlockchain()) {
 
             // 0,001 ETH = 10^15 wei.
             BigInteger valorGas = new BigInteger(
                     "1000000000000000"
             );
 
-            // Primeiro, a carteira administrativa financia
-            // a carteira individual.
+            // 1. A carteira administrativa financia o usuário.
             blockchain.financiarGas(novo, valorGas);
 
-            // Depois, o próprio usuário registra sua identidade.
+            // 2. O próprio usuário registra sua identidade.
             blockchain.registrarIdentidade(novo);
+
+            // 3. A empresa associa o ID global à carteira do usuário.
+            blockchain.registrarUsuarioGlobal(
+                    novo.getIdGlobal(),
+                    novo.getEnderecoCarteira()
+            );
 
         } catch (Exception e) {
 
@@ -287,9 +307,6 @@ public class servicosServidor {
                     + novo.getCaminhoCarteira()
             );
 
-            // Não apagamos a carteira automaticamente:
-            // uma falha de comunicação pode ocorrer depois
-            // de uma transação ter sido enviada ou confirmada.
             return "ERRO|" + erros.FALHA_AO_SALVAR;
         }
 
@@ -950,7 +967,9 @@ public class servicosServidor {
 
     // Confirma uma reserva previamente preparada.
     public synchronized static String confirmarReservaGlobal(
-            String idTransacao, String idLocal) {
+            String idTransacao,
+            String idLocal
+    ) {
     
         if (idTransacao == null || idLocal == null) {
             return "ERRO|" + erros.ENTRADA_INVALIDA;
@@ -964,67 +983,246 @@ public class servicosServidor {
     
         String estado = c.obterEstadoTransacao(idTransacao);
     
-        if ("CONFIRMADA".equals(estado)) {
-            return "OK|" + okays.RESERVA_CONFIRMADA;
-        }
-    
-        if (!"PREPARADA".equals(estado)) {
+        if (estado == null) {
             return "ERRO|" + erros.RESERVA_NAO_PREPARADA;
         }
     
-        String idPassageiro = c.obterPassageiroPendente(idTransacao);
+        String idPassageiro =
+                c.obterPassageiroTransacao(idTransacao);
     
         if (idPassageiro == null) {
             return "ERRO|" + erros.RESERVA_NAO_PREPARADA;
         }
     
-        if (!c.confirmarCarona(idTransacao)) {
-            return "ERRO|" + erros.FALHA_AO_CONFIRMAR;
-        }
+        /*
+         * ETAPA 1: CONFIRMAÇÃO LOCAL
+         *
+         * Se ainda estiver PREPARADA, confirma a reserva
+         * e atualiza o histórico.
+         *
+         * Se já estiver CONFIRMADA, não repete essas operações.
+         */
     
-        // Registra o passageiro no histórico após o COMMIT.
-        boolean participanteAdicionado =
-                c.adicionarParticipanteHistorico(idPassageiro);
+        if (estado.equals("PREPARADA")) {
     
-        if (!participanteAdicionado) {
-            // A reserva foi confirmada, mas não conseguimos
-            // atualizar o histórico. Tentamos reverter o COMMIT.
-            boolean restaurou = c.reverterConfirmacao(
-                    idTransacao, idPassageiro
-            );
-    
-            if (!restaurou) {
-                System.err.println(
-                        "ERRO CRÍTICO: falha ao reverter COMMIT "
-                        + idTransacao
-                );
+            if (!c.confirmarCarona(idTransacao)) {
+                return "ERRO|" + erros.FALHA_AO_CONFIRMAR;
             }
     
-            return "ERRO|" + erros.FALHA_AO_CONFIRMAR;
+            boolean participanteAdicionado =
+                    c.adicionarParticipanteHistorico(idPassageiro);
+    
+            if (!participanteAdicionado) {
+    
+                boolean restaurou =
+                        c.reverterConfirmacao(
+                                idTransacao,
+                                idPassageiro
+                        );
+    
+                if (!restaurou) {
+                    System.err.println(
+                            "ERRO CRITICO: falha ao reverter "
+                            + "confirmacao local da reserva "
+                            + idTransacao
+                    );
+                }
+    
+                return "ERRO|" + erros.FALHA_AO_CONFIRMAR;
+            }
+    
+            if (!salvarDados()) {
+    
+                boolean restaurou =
+                        c.reverterConfirmacao(
+                                idTransacao,
+                                idPassageiro
+                        );
+    
+                if (restaurou) {
+                    c.removerParticipanteHistorico(idPassageiro);
+                } else {
+                    System.err.println(
+                            "ERRO CRITICO: falha ao reverter "
+                            + "reserva apos erro de persistencia "
+                            + idTransacao
+                    );
+                }
+    
+                return "ERRO|" + erros.FALHA_AO_SALVAR;
+            }
+    
+        } else if (!estado.equals("CONFIRMADA")) {
+    
+            return "ERRO|" + erros.RESERVA_NAO_PREPARADA;
         }
+    
+        /*
+         * ETAPA 2: VERIFICAÇÃO DO REGISTRO BLOCKCHAIN
+         */
+    
+        String estadoBlockchain =
+                c.obterEstadoBlockchain(idTransacao);
+    
+        // O participante já foi registrado.
+        if ("CONFIRMADA".equals(estadoBlockchain)) {
+            return "OK|" + okays.RESERVA_CONFIRMADA;
+        }
+    
+        /*
+         * ETAPA 3: RECUPERAÇÃO DE UMA TRANSAÇÃO DESCONHECIDA
+         */
+    
+        if ("DESCONHECIDA".equals(estadoBlockchain)) {
+    
+            String hash =
+                    c.obterHashTransacaoBlockchain(idTransacao);
+    
+            // Sem hash, não podemos consultar nem reenviar com segurança.
+            if (hash == null || hash.isBlank()) {
+                return "ERRO|" + erros.REGISTRO_BLOCKCHAIN_PENDENTE;
+            }
+    
+            try (ServicoBlockchain blockchain = criarBlockchain()) {
+    
+                ServicoBlockchain.EstadoConsultaTransacao resultado =
+                        blockchain.consultarEstadoTransacao(hash);
+    
+                if (resultado ==
+                        ServicoBlockchain.EstadoConsultaTransacao.PENDENTE) {
+    
+                    return "ERRO|" + erros.REGISTRO_BLOCKCHAIN_PENDENTE;
+                }
+    
+                if (resultado ==
+                        ServicoBlockchain.EstadoConsultaTransacao.CONFIRMADA) {
+    
+                    c.atualizarEstadoBlockchain(
+                            idTransacao,
+                            "CONFIRMADA",
+                            hash
+                    );
+    
+                    if (!salvarDados()) {
+                        return "ERRO|" + erros.REGISTRO_BLOCKCHAIN_PENDENTE;
+                    }
+    
+                    return "OK|" + okays.RESERVA_CONFIRMADA;
+                }
+    
+                // A transação anterior foi comprovadamente rejeitada.
+                c.atualizarEstadoBlockchain(
+                        idTransacao,
+                        "PENDENTE",
+                        null
+                );
+    
+                if (!salvarDados()) {
+                    return "ERRO|" + erros.FALHA_AO_SALVAR;
+                }
+    
+            } catch (Exception e) {
+    
+                System.err.println(
+                        "Falha ao consultar registro blockchain da reserva "
+                        + idTransacao + ": " + e.getMessage()
+                );
+    
+                return "ERRO|" + erros.REGISTRO_BLOCKCHAIN_PENDENTE;
+            }
+        }
+    
+        /*
+         * ETAPA 4: NOVO REGISTRO BLOCKCHAIN
+         */
+    
+        if (!"PENDENTE".equals(c.obterEstadoBlockchain(idTransacao))) {
+            return "ERRO|" + erros.REGISTRO_BLOCKCHAIN_PENDENTE;
+        }
+    
+        /*
+         * Marca como DESCONHECIDA antes do envio.
+         *
+         * Se o processo for interrompido durante o envio,
+         * não tentaremos enviar novamente automaticamente.
+         */
+    
+        c.atualizarEstadoBlockchain(
+                idTransacao,
+                "DESCONHECIDA",
+                null
+        );
     
         if (!salvarDados()) {
-            // Recupera a pendência se a persistência falhar.
-            boolean restaurou = c.reverterConfirmacao(
-                    idTransacao, idPassageiro
+            c.atualizarEstadoBlockchain(
+                    idTransacao,
+                    "PENDENTE",
+                    null
             );
-    
-            if (restaurou && participanteAdicionado) {
-                c.removerParticipanteHistorico(idPassageiro);
-            }
-
-    
-            if (!restaurou) {
-                System.err.println(
-                        "ERRO CRÍTICO: falha ao reverter COMMIT "
-                        + idTransacao
-                );
-            }
     
             return "ERRO|" + erros.FALHA_AO_SALVAR;
         }
     
-        return "OK|" + okays.RESERVA_CONFIRMADA;
+        try (ServicoBlockchain blockchain = criarBlockchain()) {
+    
+            TransactionReceipt recibo =
+                    blockchain.registrarParticipanteCorrida(
+                            identificadorGlobal.gerar(empresa, idLocal),
+                            idPassageiro
+                    );
+    
+            c.atualizarEstadoBlockchain(
+                    idTransacao,
+                    "CONFIRMADA",
+                    recibo.getTransactionHash()
+            );
+    
+            if (!salvarDados()) {
+                return "ERRO|" + erros.REGISTRO_BLOCKCHAIN_PENDENTE;
+            }
+    
+            return "OK|" + okays.RESERVA_CONFIRMADA;
+    
+        } catch (ServicoBlockchain.ResultadoTransacaoDesconhecidoException e) {
+    
+            c.atualizarEstadoBlockchain(
+                    idTransacao,
+                    "DESCONHECIDA",
+                    e.getHashTransacao()
+            );
+    
+            salvarDados();
+    
+            System.err.println(
+                    "Resultado desconhecido ao registrar participante "
+                    + idPassageiro + " na corrida " + idTransacao
+                    + ". Hash: " + e.getHashTransacao()
+            );
+    
+            return "ERRO|" + erros.REGISTRO_BLOCKCHAIN_PENDENTE;
+    
+        } catch (Exception e) {
+    
+            /*
+             * Não houve confirmação do registro.
+             * A exceção não foi classificada como resultado desconhecido.
+             */
+    
+            c.atualizarEstadoBlockchain(
+                    idTransacao,
+                    "PENDENTE",
+                    null
+            );
+    
+            salvarDados();
+    
+            System.err.println(
+                    "Falha ao registrar participante na blockchain: "
+                    + e.getMessage()
+            );
+    
+            return "ERRO|" + erros.FALHA_AO_CONFIRMAR;
+        }
     }
 
     // Aborta uma reserva preparada e devolve as vagas.
@@ -1089,107 +1287,538 @@ public class servicosServidor {
         return cancelarCorridaGlobal(idPassageiro, usuario, idLocal, IdGlobal);
     }
 
-    // Cancela a reserva de um passageiro em uma corrida local, independende de onde seja o usuario
+    // Cancela a reserva de um passageiro em uma corrida local,
+    // independentemente de onde esteja o usuário.
     public synchronized static String cancelarCorridaGlobal(
-        String idPassageiro,
-        String usuarioLocal,
-        String idLocal,
-        String idGlobal) {
-
+            String idPassageiro,
+            String usuarioLocal,
+            String idLocal,
+            String idGlobal) {
+    
         corrida c = corridas.get(idLocal);
-
+    
         if (c == null) {
             return "ERRO|" + erros.CORRIDA_NAO_ENCONTRADA;
         }
-
+    
         if (!c.aceitaReservas()) {
             return "ERRO|" + erros.CORRIDA_FINALIZADA;
         }
-
+    
         if (!identificadorGlobal.gerar(empresa, idLocal).equals(idGlobal)) {
             return "ERRO|" + erros.ENTRADA_INVALIDA;
         }
-
+    
         int[] reservaOriginal = c.getCarona().get(idPassageiro);
-
+    
         if (reservaOriginal == null) {
             return "ERRO|" + erros.CORRIDA_NAO_RESERVADA;
         }
-
-        // Preserva uma cópia para eventual rollback.
+    
         int[] reserva = reservaOriginal.clone();
-
-        // Verifica se a reserva pertence a uma transação distribuída.
-        String idTransacao =
-                c.obterTransacaoConfirmada(idPassageiro);
-
+    
+        String idTransacao = c.obterTransacaoConfirmada(idPassageiro);
+    
         if ("".equals(idTransacao)) {
             return "ERRO|" + erros.FALHA_NA_RESERVA;
         }
-
-        boolean cancelou;
-
-        if (idTransacao != null) {
-            // Reserva composta: atualiza também o estado da transação.
-            cancelou = c.cancelarReservaConfirmada(
-                    idTransacao, idPassageiro
+    
+        boolean participanteRemovido = false;
+    
+        try (ServicoBlockchain blockchain = criarBlockchain()) {
+    
+            // =====================================================
+            // 1. RECUPERAÇÃO DE UMA REATIVAÇÃO ANTERIOR
+            // =====================================================
+    
+            String estadoReativacao =
+                    c.obterEstadoReativacaoBlockchain(idPassageiro);
+    
+            String hashReativacao =
+                    c.obterHashReativacaoBlockchain(idPassageiro);
+    
+            if ("PENDENTE".equals(estadoReativacao)
+                    && (hashReativacao == null || hashReativacao.isBlank())) {
+    
+                System.err.println(
+                        "Reativação anterior sem hash. Não é seguro continuar. "
+                        + "Passageiro: " + idPassageiro
+                        + ", corrida: " + idGlobal
+                );
+    
+                return "ERRO|" + erros.FALHA_NA_RESERVA;
+            }
+    
+            if ("INCONSISTENTE".equals(estadoReativacao)) {
+    
+                if (hashReativacao == null || hashReativacao.isBlank()) {
+                    System.err.println(
+                            "Reativação inconsistente sem hash. "
+                            + "É necessária recuperação manual. "
+                            + "Passageiro: " + idPassageiro
+                    );
+    
+                    return "ERRO|" + erros.FALHA_NA_RESERVA;
+                }
+    
+                ServicoBlockchain.EstadoConsultaTransacao estado =
+                        blockchain.consultarEstadoTransacao(hashReativacao);
+    
+                if (estado == ServicoBlockchain.EstadoConsultaTransacao.PENDENTE) {
+                    return "ERRO|" + erros.FALHA_NA_RESERVA;
+                }
+    
+                if (estado == ServicoBlockchain.EstadoConsultaTransacao.CONFIRMADA) {
+    
+                    c.atualizarEstadoReativacaoBlockchain(
+                            idPassageiro,
+                            "CONFIRMADA",
+                            hashReativacao
+                    );
+    
+                    if (!salvarDados()) {
+                        return "ERRO|" + erros.FALHA_AO_SALVAR;
+                    }
+    
+                } else if (estado == ServicoBlockchain.EstadoConsultaTransacao.REJEITADA) {
+    
+                    c.atualizarEstadoReativacaoBlockchain(
+                            idPassageiro,
+                            "REJEITADA",
+                            hashReativacao
+                    );
+    
+                    if (!salvarDados()) {
+                        return "ERRO|" + erros.FALHA_AO_SALVAR;
+                    }
+                }
+            }
+    
+            // =====================================================
+            // 2. RECUPERAÇÃO DE UMA REMOÇÃO ANTERIOR
+            // =====================================================
+    
+            String hashAnterior =
+                    c.obterHashRemocaoBlockchain(idPassageiro);
+    
+            String estadoAnterior =
+                    c.obterEstadoRemocaoBlockchain(idPassageiro);
+    
+            if ("PENDENTE".equals(estadoAnterior)
+                    && (hashAnterior == null || hashAnterior.isBlank())) {
+    
+                System.err.println(
+                        "Existe uma tentativa de remoção sem hash. "
+                        + "Passageiro: " + idPassageiro
+                        + ", corrida: " + idGlobal
+                );
+    
+                return "ERRO|" + erros.FALHA_NA_RESERVA;
+            }
+    
+            if ("INCONSISTENTE".equals(estadoAnterior)) {
+    
+                if (hashAnterior == null || hashAnterior.isBlank()) {
+                    System.err.println(
+                            "Remoção inconsistente sem hash. "
+                            + "É necessária recuperação manual. "
+                            + "Passageiro: " + idPassageiro
+                    );
+    
+                    return "ERRO|" + erros.FALHA_NA_RESERVA;
+                }
+    
+                ServicoBlockchain.EstadoConsultaTransacao estado =
+                        blockchain.consultarEstadoTransacao(hashAnterior);
+    
+                if (estado == ServicoBlockchain.EstadoConsultaTransacao.PENDENTE) {
+                    return "ERRO|" + erros.FALHA_NA_RESERVA;
+                }
+    
+                if (estado == ServicoBlockchain.EstadoConsultaTransacao.CONFIRMADA) {
+    
+                    c.atualizarEstadoRemocaoBlockchain(
+                            idPassageiro,
+                            "CONFIRMADA",
+                            hashAnterior
+                    );
+    
+                    if (!salvarDados()) {
+                        return "ERRO|" + erros.FALHA_AO_SALVAR;
+                    }
+    
+                    participanteRemovido = true;
+    
+                } else if (estado == ServicoBlockchain.EstadoConsultaTransacao.REJEITADA) {
+    
+                    c.atualizarEstadoRemocaoBlockchain(
+                            idPassageiro,
+                            "REJEITADA",
+                            hashAnterior
+                    );
+    
+                    if (!salvarDados()) {
+                        return "ERRO|" + erros.FALHA_AO_SALVAR;
+                    }
+                }
+            }
+    
+            // =====================================================
+            // 3. REMOÇÃO DO PARTICIPANTE
+            // =====================================================
+    
+            if (!participanteRemovido) {
+    
+                boolean ativo = blockchain.consultarParticipanteAtivo(
+                        idGlobal,
+                        idPassageiro
+                );
+    
+                if (ativo) {
+    
+                    c.limparHashRemocaoBlockchain(idPassageiro);
+    
+                    c.atualizarEstadoRemocaoBlockchain(
+                            idPassageiro,
+                            "PENDENTE",
+                            null
+                    );
+    
+                    if (!salvarDados()) {
+                        return "ERRO|" + erros.FALHA_AO_SALVAR;
+                    }
+    
+                    try {
+    
+                        TransactionReceipt recibo =
+                                blockchain.removerParticipanteCorrida(
+                                        idGlobal,
+                                        idPassageiro
+                                );
+    
+                        c.atualizarEstadoRemocaoBlockchain(
+                                idPassageiro,
+                                "CONFIRMADA",
+                                recibo.getTransactionHash()
+                        );
+    
+                        if (!salvarDados()) {
+                            System.err.println(
+                                    "Remoção confirmada na blockchain, "
+                                    + "mas não foi possível salvar o estado local."
+                            );
+    
+                            return "ERRO|" + erros.FALHA_AO_SALVAR;
+                        }
+    
+                        participanteRemovido = true;
+    
+                    } catch (ResultadoTransacaoDesconhecidoException e) {
+    
+                        String hash = e.getHashTransacao();
+    
+                        c.atualizarEstadoRemocaoBlockchain(
+                                idPassageiro,
+                                "INCONSISTENTE",
+                                hash
+                        );
+    
+                        if (!salvarDados()) {
+                            return "ERRO|" + erros.FALHA_AO_SALVAR;
+                        }
+    
+                        if (hash == null || hash.isBlank()) {
+                            System.err.println(
+                                    "Resultado desconhecido e sem hash na remoção. "
+                                    + "Passageiro: " + idPassageiro
+                            );
+    
+                            return "ERRO|" + erros.FALHA_NA_RESERVA;
+                        }
+    
+                        ServicoBlockchain.EstadoConsultaTransacao estado =
+                                blockchain.consultarEstadoTransacao(hash);
+    
+                        if (estado == ServicoBlockchain.EstadoConsultaTransacao.CONFIRMADA) {
+    
+                            c.atualizarEstadoRemocaoBlockchain(
+                                    idPassageiro,
+                                    "CONFIRMADA",
+                                    hash
+                            );
+    
+                            if (!salvarDados()) {
+                                return "ERRO|" + erros.FALHA_AO_SALVAR;
+                            }
+    
+                            participanteRemovido = true;
+    
+                        } else if (estado == ServicoBlockchain.EstadoConsultaTransacao.REJEITADA) {
+    
+                            c.atualizarEstadoRemocaoBlockchain(
+                                    idPassageiro,
+                                    "REJEITADA",
+                                    hash
+                            );
+    
+                            if (!salvarDados()) {
+                                return "ERRO|" + erros.FALHA_AO_SALVAR;
+                            }
+    
+                            return "ERRO|" + erros.FALHA_NA_RESERVA;
+    
+                        } else {
+                            return "ERRO|" + erros.FALHA_NA_RESERVA;
+                        }
+                    }
+    
+                } else {
+    
+                    // O participante já está inativo.
+                    c.atualizarEstadoRemocaoBlockchain(
+                            idPassageiro,
+                            "CONFIRMADA",
+                            null
+                    );
+    
+                    if (!salvarDados()) {
+                        return "ERRO|" + erros.FALHA_AO_SALVAR;
+                    }
+    
+                    participanteRemovido = true;
+                }
+            }
+    
+        } catch (Exception e) {
+    
+            System.err.println(
+                    "Falha ao remover participante da blockchain: "
+                    + e.getMessage()
             );
-        } else {
-            // Reserva direta: não existe transação distribuída.
-            cancelou = c.removeCarona(idPassageiro);
-        }
-
-        if (!cancelou) {
+    
             return "ERRO|" + erros.FALHA_NA_RESERVA;
         }
-
+    
+        if (!participanteRemovido) {
+            return "ERRO|" + erros.FALHA_NA_RESERVA;
+        }
+    
+        // =========================================================
+        // 4. CANCELAMENTO DA RESERVA LOCAL
+        // =========================================================
+    
+        boolean cancelou;
+    
+        if (idTransacao != null) {
+            cancelou = c.cancelarReservaConfirmada(
+                    idTransacao,
+                    idPassageiro
+            );
+        } else {
+            cancelou = c.removeCarona(idPassageiro);
+        }
+    
+        // =========================================================
+        // 5. ROLLBACK SE O CANCELAMENTO LOCAL FALHAR
+        // =========================================================
+    
+        if (!cancelou) {
+    
+            tentarReativarParticipante(
+                    c,
+                    idGlobal,
+                    idPassageiro
+            );
+    
+            return "ERRO|" + erros.FALHA_NA_RESERVA;
+        }
+    
+        // =========================================================
+        // 6. ATUALIZAÇÃO DO HISTÓRICO
+        // =========================================================
+    
         boolean atualizouHistorico =
                 usuarioLocal != null && registros.containsKey(usuarioLocal);
-
+    
         cliente.StatusHistorico statusAnterior = null;
-
+    
         if (atualizouHistorico) {
+    
             statusAnterior = registros.get(usuarioLocal)
-                .getStatusCorrida(idGlobal);
-
+                    .getStatusCorrida(idGlobal);
+    
             registros.get(usuarioLocal).atualizarStatusCorrida(
-                idGlobal, cliente.StatusHistorico.CANCELADA_POR_PASSAGEIRO
+                    idGlobal,
+                    cliente.StatusHistorico.CANCELADA_POR_PASSAGEIRO
             );
         }
-
-        // Persiste o cancelamento.
+    
+        // =========================================================
+        // 7. PERSISTÊNCIA FINAL E ROLLBACK
+        // =========================================================
+    
         if (!salvarDados()) {
-
+    
             boolean restaurou;
-
+    
             if (idTransacao != null) {
-                // Restaura a reserva composta e seu estado CONFIRMADA.
+    
                 restaurou = c.restaurarCancelamento(
-                        idTransacao, idPassageiro
+                        idTransacao,
+                        idPassageiro
                 );
+    
             } else {
-                // Restaura a reserva direta.
+    
                 restaurou = c.restaurarCarona(
-                        idPassageiro, reserva
+                        idPassageiro,
+                        reserva
                 );
+    
                 c.removerParticipanteHistorico(idPassageiro);
             }
-
+    
             if (atualizouHistorico && statusAnterior != null) {
-                registros.get(usuarioLocal).atualizarStatusCorrida(idGlobal, statusAnterior);
+    
+                registros.get(usuarioLocal).atualizarStatusCorrida(
+                        idGlobal,
+                        statusAnterior
+                );
             }
-
+    
+            if (restaurou && participanteRemovido) {
+    
+                tentarReativarParticipante(
+                        c,
+                        idGlobal,
+                        idPassageiro
+                );
+            }
+    
             if (!restaurou) {
                 System.err.println(
                         "ERRO CRÍTICO: não foi possível restaurar a reserva "
                         + idPassageiro + " na corrida " + idGlobal
                 );
             }
-
+    
             return "ERRO|" + erros.FALHA_AO_SALVAR;
         }
-
+    
         return "OK|" + okays.CORRIDA_CANCELADA;
+    }
+
+    private static boolean tentarReativarParticipante(
+            corrida c,
+            String idGlobal,
+            String idPassageiro) {
+    
+        try (ServicoBlockchain blockchain = criarBlockchain()) {
+    
+            // Limpa o hash de uma tentativa anterior.
+            c.limparHashReativacaoBlockchain(idPassageiro);
+    
+            // Persiste a intenção antes de enviar a operação.
+            c.atualizarEstadoReativacaoBlockchain(
+                    idPassageiro,
+                    "PENDENTE",
+                    null
+            );
+    
+            if (!salvarDados()) {
+                System.err.println(
+                        "Não foi possível persistir a intenção de reativação de "
+                        + idPassageiro
+                );
+    
+                return false;
+            }
+    
+            try {
+    
+                TransactionReceipt recibo =
+                        blockchain.garantirParticipanteAtivo(
+                                idGlobal,
+                                idPassageiro
+                        );
+    
+                String hash = recibo == null
+                        ? null
+                        : recibo.getTransactionHash();
+    
+                c.atualizarEstadoReativacaoBlockchain(
+                        idPassageiro,
+                        "CONFIRMADA",
+                        hash
+                );
+    
+                if (!salvarDados()) {
+                    System.err.println(
+                            "Reativação confirmada, mas não foi possível "
+                            + "persistir seu estado."
+                    );
+    
+                    return false;
+                }
+    
+                return true;
+    
+            } catch (ResultadoTransacaoDesconhecidoException e) {
+    
+                c.atualizarEstadoReativacaoBlockchain(
+                        idPassageiro,
+                        "INCONSISTENTE",
+                        e.getHashTransacao()
+                );
+    
+                if (!salvarDados()) {
+                    System.err.println(
+                            "Não foi possível persistir o estado inconsistente "
+                            + "da reativação."
+                    );
+                }
+    
+                System.err.println(
+                        "Resultado desconhecido na reativação de "
+                        + idPassageiro + ". Hash: " + e.getHashTransacao()
+                );
+    
+                return false;
+    
+            } catch (Exception e) {
+    
+                // Não presumimos rejeição: uma falha de comunicação
+                // também pode ocorrer depois do envio da transação.
+                c.atualizarEstadoReativacaoBlockchain(
+                        idPassageiro,
+                        "INCONSISTENTE",
+                        null
+                );
+    
+                if (!salvarDados()) {
+                    System.err.println(
+                            "Não foi possível salvar a inconsistência "
+                            + "da reativação."
+                    );
+                }
+    
+                System.err.println(
+                        "Falha na reativação de " + idPassageiro
+                        + ": " + e.getMessage()
+                );
+    
+                return false;
+            }
+    
+        } catch (Exception e) {
+    
+            System.err.println(
+                    "ERRO CRÍTICO ao tentar reativar "
+                    + idPassageiro + ": " + e.getMessage()
+            );
+    
+            return false;
+        }
     }
 
     // Cancela uma etapa pertencente a uma reserva composta.
@@ -1221,10 +1850,6 @@ public class servicosServidor {
             return "ERRO|" + erros.ENTRADA_INVALIDA;
         }
 
-        if (!c.aceitaReservas()) {
-            return "ERRO|" + erros.CORRIDA_FINALIZADA;
-        }
-
         // Confere se a transação realmente pertence a esta reserva.
         if (!c.correspondeTransacao(
                 transacaoId, idPassageiro, origem, destino)) {
@@ -1237,6 +1862,10 @@ public class servicosServidor {
         // Permite repetir a solicitação sem cancelar duas vezes.
         if ("CANCELADA".equals(estado)) {
             return "OK|" + okays.CORRIDA_CANCELADA;
+        }
+
+        if (!c.aceitaReservas()) {
+            return "ERRO|" + erros.CORRIDA_FINALIZADA;
         }
 
         if (!"CONFIRMADA".equals(estado)) {
@@ -1286,7 +1915,7 @@ public class servicosServidor {
 
         if (c == null) {
             return new ResultadoCancelamento(
-                "ERRO|Corrida não encontrada.",
+                "ERRO|" + erros.CORRIDA_NAO_ENCONTRADA,
                 List.of()
             );
         }
@@ -1296,7 +1925,7 @@ public class servicosServidor {
 
         if (!idEsperado.equals(idGlobal)) {
             return new ResultadoCancelamento(
-                "ERRO|Identificador da corrida inválido.",
+                "ERRO|" + erros.ID_INVALIDO,
                 List.of()
             );
         }
@@ -1304,7 +1933,7 @@ public class servicosServidor {
         // Verifica se o usuário é realmente o motorista.
         if (!c.getmotorista().equals(usuario)) {
             return new ResultadoCancelamento(
-                "ERRO|Apenas o motorista pode cancelar esta corrida.",
+                "ERRO|" + erros.CORRIDA_PASSAGEIRO,
                 List.of()
             );
         }
@@ -1312,7 +1941,7 @@ public class servicosServidor {
         // Só é permitido cancelar corridas ainda publicadas.
         if (c.getStatus() != corrida.StatusCorrida.PUBLICADA) {
             return new ResultadoCancelamento(
-                "ERRO|Esta corrida não pode mais ser cancelada.",
+                "ERRO|" + erros.CORRIDA_NAO_CANCELAVEL,
                 List.of()
             );
         }
@@ -1335,7 +1964,7 @@ public class servicosServidor {
         // Executa o cancelamento da corrida.
         if (!c.cancelarCorrida()) {
             return new ResultadoCancelamento(
-                "ERRO|Não foi possível cancelar a corrida.",
+                "ERRO|" + erros.FALHA_CANCELAR,
                 List.of()
             );
         }
@@ -1373,7 +2002,7 @@ public class servicosServidor {
             );
 
             return new ResultadoCancelamento(
-                "ERRO|Falha ao salvar o cancelamento.",
+                "ERRO|" + erros.FALHA_AO_SALVAR,
                 List.of()
             );
         }
@@ -1391,123 +2020,358 @@ public class servicosServidor {
         }
 
         return new ResultadoCancelamento(
-            "OK|Corrida cancelada com sucesso.",
+            "OK|" + okays.CORRIDA_CANCELADA,
             List.copyOf(passageirosAfetados)
         );
     }
 
     public static synchronized String concluirCorridaMotorista(
             String usuario, String idLocal, String idGlobal) {
-
+    
         corrida c = corridas.get(idLocal);
-
+    
         if (c == null) {
-            return "ERRO|Corrida não encontrada.";
+            return "ERRO|" + erros.CORRIDA_NAO_ENCONTRADA;
         }
-
+    
         String idEsperado = identificadorGlobal.gerar(empresa, idLocal);
-
+    
         if (!idEsperado.equals(idGlobal)) {
-            return "ERRO|Identificador da corrida inválido.";
+            return "ERRO|" + erros.ID_INVALIDO;
         }
-
+    
         if (!c.getmotorista().equals(usuario)) {
-            return "ERRO|Apenas o motorista pode concluir esta corrida.";
+            return "ERRO|" + erros.CORRIDA_PASSAGEIRO;
         }
-
-        if (c.getStatus() != corrida.StatusCorrida.EM_ANDAMENTO) {
-            return "ERRO|Esta corrida não pode ser concluída.";
+    
+        corrida.StatusCorrida statusAtual = c.getStatus();
+    
+        // Aceita uma primeira conclusão ou a retomada de pagamentos.
+        if (statusAtual != corrida.StatusCorrida.EM_ANDAMENTO
+                && statusAtual != corrida.StatusCorrida.CONCLUIDA) {
+            return "ERRO|" + erros.CORRIDA_NAO_CONCLUIDA;
         }
-
+    
+        boolean primeiraConclusao =
+                statusAtual == corrida.StatusCorrida.EM_ANDAMENTO;
+    
         // Identifica os passageiros com reservas confirmadas.
         List<String> passageirosAfetados =
-            new ArrayList<>(c.getCarona().keySet());
-
-        // Guarda os históricos anteriores.
-        Map<String, cliente.StatusHistorico> snapshotHistoricos =
-            capturarHistoricosLocais(
-                usuario,
-                idGlobal,
-                passageirosAfetados
-            );
-
-        // Altera o estado da corrida.
-        if (!c.concluirCorrida()) {
-            return "ERRO|Não foi possível concluir a corrida.";
-        }
-
-        // Atualiza o histórico do motorista.
+                new ArrayList<>(c.getCarona().keySet());
+    
         cliente motoristaLocal = registros.get(usuario);
-
-        if (motoristaLocal != null) {
-            motoristaLocal.addCorrida(
-                idGlobal,
-                cliente.StatusHistorico.CONCLUIDA
-            );
+    
+        // A conclusão da corrida e os históricos só são atualizados uma vez.
+        if (primeiraConclusao) {
+    
+            Map<String, cliente.StatusHistorico> snapshotHistoricos =
+                    capturarHistoricosLocais(
+                            usuario,
+                            idGlobal,
+                            passageirosAfetados
+                    );
+    
+            if (!c.concluirCorrida()) {
+                return "ERRO|" + erros.CORRIDA_NAO_CONCLUIDA;
+            }
+    
+            if (motoristaLocal != null) {
+                motoristaLocal.addCorrida(
+                        idGlobal,
+                        cliente.StatusHistorico.CONCLUIDA
+                );
+            }
+    
+            for (cliente pessoa : registros.values()) {
+    
+                if (passageirosAfetados.contains(pessoa.getIdGlobal())) {
+                    pessoa.atualizarStatusCorrida(
+                            idGlobal,
+                            cliente.StatusHistorico.CONCLUIDA
+                    );
+                }
+            }
+    
+            if (!salvarDados()) {
+    
+                c.reverterConclusao();
+    
+                restaurarHistoricosLocais(
+                        idGlobal,
+                        snapshotHistoricos
+                );
+    
+                return "ERRO|" + erros.FALHA_AO_SALVAR;
+            }
         }
-
-        // Atualiza os históricos dos passageiros locais.
-        for (cliente pessoa : registros.values()) {
-
-            if (passageirosAfetados.contains(pessoa.getIdGlobal())) {
-                pessoa.atualizarStatusCorrida(
+    
+        // Processa ou retoma as conclusões financeiras.
+        boolean pagamentoPendente = processarConclusoesFinanceiras(
+                c,
+                motoristaLocal,
+                passageirosAfetados,
+                idGlobal
+        );
+    
+        // O evento da conclusão geral só é registrado na primeira execução.
+        if (primeiraConclusao) {
+    
+            if (!registrarEventoBlockchain(
                     idGlobal,
-                    cliente.StatusHistorico.CONCLUIDA
+                    7,
+                    "",
+                    "Corrida concluída pelo motorista")) {
+    
+                System.err.println(
+                        "Conclusão local realizada; registro blockchain pendente."
                 );
             }
         }
-
-        // Persiste as alterações.
-        if (!salvarDados()) {
-
-            c.reverterConclusao();
-
-            restaurarHistoricosLocais(
-                idGlobal,
-                snapshotHistoricos
-            );
-
-            return "ERRO|Falha ao salvar a conclusão.";
+    
+        if (pagamentoPendente) {
+            return "OK|" + okays.CONCLUIDA_PAGAMENTO_PENDENTE;
         }
-
-        // Registra a conclusão na blockchain.
-        if (!registrarEventoBlockchain(
-                idGlobal,
-                7,
-                "",
-                "Corrida concluída pelo motorista")) {
-
-            System.err.println(
-                    "Conclusão local realizada; registro blockchain pendente."
-            ); 
-        }
-
-        return "OK|Corrida concluída com sucesso.";
+    
+        return "OK|" + okays.CORRIDA_CONCLUIDA;
     }
-
+    
+    private static boolean processarConclusoesFinanceiras(
+            corrida c,
+            cliente motoristaLocal,
+            List<String> passageirosAfetados,
+            String idGlobal) {
+    
+        boolean pagamentoPendente = false;
+    
+        for (String idPassageiro : passageirosAfetados) {
+    
+            String transacaoId =
+                    c.obterTransacaoConfirmada(idPassageiro);
+    
+            // Reserva direta: não possui transação financeira composta.
+            if (transacaoId == null) {
+                continue;
+            }
+    
+            if (transacaoId.isBlank()) {
+    
+                System.err.println(
+                        "Não foi possível identificar a transação do passageiro "
+                        + idPassageiro
+                );
+    
+                pagamentoPendente = true;
+                continue;
+            }
+    
+            try {
+    
+                if (consorcio == null) {
+                    throw new IllegalStateException(
+                            "Consorcio não foi configurado."
+                    );
+                }
+    
+                Consorcio.DadosTrechoReserva dados =
+                        consorcio.consultarTrechoRemoto(
+                                idPassageiro,
+                                transacaoId,
+                                idGlobal
+                        );
+    
+                if (dados == null) {
+                    throw new IllegalStateException(
+                            "Trecho não encontrado na reserva composta."
+                    );
+                }
+    
+                if (!transacaoId.equals(dados.transacaoId())
+                        || !idPassageiro.equals(dados.passageiro())
+                        || !idGlobal.equals(dados.idCorrida())
+                        || !"CONFIRMADA".equals(dados.estado())) {
+    
+                    throw new IllegalStateException(
+                            "Dados da reserva composta inconsistentes."
+                    );
+                }
+    
+                try (ServicoBlockchain blockchain = criarBlockchain()) {
+    
+                    String estadoFinanceiro =
+                            c.obterEstadoConclusaoFinanceira(transacaoId);
+    
+                    // O trecho já foi concluído.
+                    if ("CONFIRMADA".equals(estadoFinanceiro)) {
+                        continue;
+                    }
+    
+                    // Verifica se existe uma tentativa anterior.
+                    if ("PENDENTE".equals(estadoFinanceiro)) {
+    
+                        String hashAnterior =
+                                c.obterHashConclusaoFinanceira(transacaoId);
+    
+                        if (hashAnterior != null && !hashAnterior.isBlank()) {
+    
+                            ServicoBlockchain.EstadoConsultaTransacao estadoConsulta =
+                                    blockchain.consultarEstadoTransacao(hashAnterior);
+    
+                            if (estadoConsulta
+                                    == ServicoBlockchain.EstadoConsultaTransacao.CONFIRMADA) {
+    
+                                c.atualizarEstadoConclusaoFinanceira(
+                                        transacaoId,
+                                        "CONFIRMADA",
+                                        hashAnterior
+                                );
+    
+                                if (!salvarDados()) {
+                                    throw new IllegalStateException(
+                                            "Não foi possível salvar a conclusão financeira."
+                                    );
+                                }
+    
+                                continue;
+                            }
+    
+                            if (estadoConsulta
+                                    == ServicoBlockchain.EstadoConsultaTransacao.PENDENTE) {
+    
+                                pagamentoPendente = true;
+    
+                                System.out.println(
+                                        "Conclusão financeira ainda pendente: "
+                                        + transacaoId
+                                );
+    
+                                continue;
+                            }
+    
+                            // A transação anterior foi rejeitada.
+                            c.atualizarEstadoConclusaoFinanceira(
+                                    transacaoId,
+                                    "NAO_INICIADA",
+                                    null
+                            );
+    
+                            if (!salvarDados()) {
+                                throw new IllegalStateException(
+                                        "Não foi possível atualizar o estado financeiro."
+                                );
+                            }
+                        }
+    
+                        /*
+                         * Sem hash, não conseguimos consultar a tentativa anterior.
+                         * Uma nova tentativa é segura porque concluirTrecho é
+                         * idempotente no contrato Solidity.
+                         */
+                    }
+    
+                    // Persiste a tentativa antes de enviar a transação.
+                    c.atualizarEstadoConclusaoFinanceira(
+                            transacaoId,
+                            "PENDENTE",
+                            null
+                    );
+    
+                    if (!salvarDados()) {
+                        throw new IllegalStateException(
+                                "Não foi possível salvar o estado da conclusão financeira."
+                        );
+                    }
+    
+                    try {
+    
+                        TransactionReceipt recibo = blockchain.concluirTrecho(
+                                motoristaLocal,
+                                transacaoId,
+                                BigInteger.valueOf(dados.indice())
+                        );
+    
+                        c.atualizarEstadoConclusaoFinanceira(
+                                transacaoId,
+                                "CONFIRMADA",
+                                recibo.getTransactionHash()
+                        );
+    
+                        if (!salvarDados()) {
+                            throw new IllegalStateException(
+                                    "Transação confirmada, mas não foi possível salvar seu estado."
+                            );
+                        }
+    
+                        System.out.println(
+                                "Trecho financeiro concluído: "
+                                + transacaoId + " | Índice: " + dados.indice()
+                        );
+    
+                    } catch (ResultadoTransacaoDesconhecidoException e) {
+    
+                        c.atualizarEstadoConclusaoFinanceira(
+                                transacaoId,
+                                "PENDENTE",
+                                e.getHashTransacao()
+                        );
+    
+                        if (!salvarDados()) {
+                            System.err.println(
+                                    "Não foi possível salvar o estado pendente da transação "
+                                    + transacaoId
+                            );
+                        }
+    
+                        throw e;
+                    }
+                }
+    
+            } catch (Exception e) {
+    
+                pagamentoPendente = true;
+    
+                System.err.println(
+                        "Falha ao concluir trecho financeiro de "
+                        + idPassageiro + ": " + e.getMessage()
+                );
+            }
+        }
+    
+        return pagamentoPendente;
+    }
 
     public static synchronized List<String> historicoLocal(String participanteGlobal) {
         List<String> resultado = new ArrayList<>();
-
+    
         for (Map.Entry<String, corrida> entrada : corridas.entrySet()) {
             corrida c = entrada.getValue();
-
+    
             if (c.getParticipantesHistoricos().contains(participanteGlobal)) {
+    
+                String motoristaGlobal =
+                    identificadorGlobal.gerar(empresa, c.getmotorista());
+    
+                String participantes =
+                    String.join("#", c.getParticipantesHistoricos());
+    
                 String registro = "DIRETA;"
                         + identificadorGlobal.gerar(empresa, entrada.getKey()) + ";"
                         + c.getOrigem() + ";"
                         + c.getDestino() + ";"
                         + c.getPreco() + ";"
                         + c.getHorario().toString() + ";"
-                        + c.getmotorista() + ";"
-                        + c.getTrechos().stream().mapToInt(Integer::intValue).min().orElse(0);
-
+                        + motoristaGlobal + ";"
+                        + c.getTrechos().stream()
+                            .mapToInt(Integer::intValue).min().orElse(0) + ";"
+                        + participantes;
+    
                 resultado.add(registro);
             }
         }
-
+    
         return resultado;
     }
+    
+    
 
     public static synchronized boolean atualizarHistoricoLocal(String usuario, String idGlobal,
             cliente.StatusHistorico novoStatus) {

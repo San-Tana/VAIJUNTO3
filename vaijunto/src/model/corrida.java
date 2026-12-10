@@ -40,6 +40,11 @@ public class corrida {
     private StatusBlockchain statusBlockchain;
     private String hashTransacao;
 
+    private Map<String, String> estadosRemocaoBlockchain = new HashMap<>();
+    private Map<String, String> hashesRemocaoBlockchain = new HashMap<>();
+    private Map<String, String> estadosReativacaoBlockchain = new HashMap<>();
+    private Map<String, String> hashesReativacaoBlockchain = new HashMap<>();
+
     // Corrida com uma ou mais paradas
     public corrida(String ID, String motorista, String origem, String destino, data horario, int bancos, int preco, List<String> paradas) {
         this.status = StatusCorrida.PUBLICADA;
@@ -58,6 +63,8 @@ public class corrida {
 
         this.statusBlockchain = StatusBlockchain.PENDENTE;
         this.hashTransacao = null;
+        this.estadosRemocaoBlockchain = new HashMap<>();
+        this.hashesRemocaoBlockchain = new HashMap<>();
     }
 
     // Recupera o estado da corrida.
@@ -358,93 +365,125 @@ public class corrida {
     }
 
     public static class EstadoCancelamento {
+    
         private final StatusCorrida status;
         private final List<Integer> vagas;
         private final Map<String, int[]> caronas;
         private final Map<String, String> estadosTransacoes;
-
+        private final Map<String, String> estadosBlockchain;
+        private final Map<String, String> hashesBlockchain;
+    
         private EstadoCancelamento(
                 StatusCorrida status,
                 List<Integer> vagas,
                 Map<String, int[]> caronas,
-                Map<String, String> estadosTransacoes
+                Map<String, String> estadosTransacoes,
+                Map<String, String> estadosBlockchain,
+                Map<String, String> hashesBlockchain
         ) {
             this.status = status;
             this.vagas = vagas;
             this.caronas = caronas;
             this.estadosTransacoes = estadosTransacoes;
+            this.estadosBlockchain = estadosBlockchain;
+            this.hashesBlockchain = hashesBlockchain;
         }
     }
 
     public synchronized EstadoCancelamento criarSnapshotCancelamento() {
+    
         garantirReservasPendentes();
-
-        List<Integer> vagasSnapshot = new ArrayList<>(vagasPorTrecho);
-
+    
+        List<Integer> vagasSnapshot =
+                new ArrayList<>(vagasPorTrecho);
+    
         Map<String, int[]> caronasSnapshot = new HashMap<>();
-
+    
         for (Map.Entry<String, int[]> entrada : caronas.entrySet()) {
             caronasSnapshot.put(
-                entrada.getKey(),
-                entrada.getValue().clone()
+                    entrada.getKey(),
+                    entrada.getValue().clone()
             );
         }
-
+    
         Map<String, String> estadosSnapshot = new HashMap<>();
-
+        Map<String, String> estadosBlockchainSnapshot = new HashMap<>();
+        Map<String, String> hashesBlockchainSnapshot = new HashMap<>();
+    
         for (Map.Entry<String, ReservaPendente> entrada
                 : reservasPendentes.entrySet()) {
-
-            estadosSnapshot.put(
-                entrada.getKey(),
-                entrada.getValue().estado
+    
+            ReservaPendente transacao = entrada.getValue();
+            String id = entrada.getKey();
+    
+            estadosSnapshot.put(id, transacao.estado);
+    
+            estadosBlockchainSnapshot.put(
+                    id,
+                    transacao.estadoBlockchain
+            );
+    
+            hashesBlockchainSnapshot.put(
+                    id,
+                    transacao.hashTransacaoBlockchain
             );
         }
-
+    
         return new EstadoCancelamento(
-            status,
-            vagasSnapshot,
-            caronasSnapshot,
-            estadosSnapshot
+                status,
+                vagasSnapshot,
+                caronasSnapshot,
+                estadosSnapshot,
+                estadosBlockchainSnapshot,
+                hashesBlockchainSnapshot
         );
     }
 
     public synchronized void restaurarEstadoCancelamento(
-        EstadoCancelamento snapshot) {
-
+            EstadoCancelamento snapshot
+    ) {
+    
         if (snapshot == null) {
             return;
         }
-
+    
         garantirReservasPendentes();
-
+    
         status = snapshot.status;
-
+    
         vagasPorTrecho.clear();
         vagasPorTrecho.addAll(snapshot.vagas);
-
+    
         caronas.clear();
-
+    
         for (Map.Entry<String, int[]> entrada
                 : snapshot.caronas.entrySet()) {
-
+    
             caronas.put(
-                entrada.getKey(),
-                entrada.getValue().clone()
+                    entrada.getKey(),
+                    entrada.getValue().clone()
             );
         }
-
+    
         for (Map.Entry<String, String> entrada
                 : snapshot.estadosTransacoes.entrySet()) {
-
+    
             ReservaPendente transacao =
-                reservasPendentes.get(entrada.getKey());
-
+                    reservasPendentes.get(entrada.getKey());
+    
             if (transacao != null) {
+    
                 transacao.estado = entrada.getValue();
+    
+                transacao.estadoBlockchain =
+                        snapshot.estadosBlockchain.get(entrada.getKey());
+    
+                transacao.hashTransacaoBlockchain =
+                        snapshot.hashesBlockchain.get(entrada.getKey());
             }
         }
     }
+    
 
     public synchronized boolean reverterConclusao() {
         if (status != StatusCorrida.CONCLUIDA) {
@@ -474,6 +513,256 @@ public class corrida {
         }
     }
 
+    public synchronized String obterEstadoBlockchain(
+            String idTransacao
+    ) {
+        garantirReservasPendentes();
+    
+        ReservaPendente transacao =
+                reservasPendentes.get(idTransacao);
+    
+        if (transacao == null) return null;
+    
+        // Compatibilidade com reservas antigas salvas sem esse atributo.
+        return transacao.estadoBlockchain == null
+                ? "PENDENTE"
+                : transacao.estadoBlockchain;
+    }
+    
+    public synchronized boolean atualizarEstadoBlockchain(
+            String idTransacao,
+            String estadoBlockchain,
+            String hashTransacao
+    ) {
+        garantirReservasPendentes();
+    
+        ReservaPendente transacao =
+                reservasPendentes.get(idTransacao);
+    
+        if (transacao == null) return false;
+    
+        transacao.estadoBlockchain = estadoBlockchain;
+    
+        if (hashTransacao != null && !hashTransacao.isBlank()) {
+            transacao.hashTransacaoBlockchain = hashTransacao;
+        }
+    
+        return true;
+    }
+    
+    public synchronized String obterPassageiroTransacao(
+            String idTransacao
+    ) {
+        garantirReservasPendentes();
+    
+        ReservaPendente transacao =
+                reservasPendentes.get(idTransacao);
+    
+        return transacao == null
+                ? null
+                : transacao.idPassageiro;
+    }
+
+    public synchronized String obterHashTransacaoBlockchain(
+            String idTransacao
+    ) {
+        garantirReservasPendentes();
+    
+        ReservaPendente transacao =
+                reservasPendentes.get(idTransacao);
+    
+        return transacao == null
+                ? null
+                : transacao.hashTransacaoBlockchain;
+    }
+    
+    public synchronized String obterEstadoRemocaoBlockchain(
+            String idPassageiro
+    ) {
+        if (idPassageiro == null || idPassageiro.isBlank()) {
+            return null;
+        }
+    
+        // Compatibilidade com corridas antigas salvas em JSON.
+        if (estadosRemocaoBlockchain == null) {
+            estadosRemocaoBlockchain = new HashMap<>();
+        }
+    
+        return estadosRemocaoBlockchain.getOrDefault(
+                idPassageiro,
+                "NAO_INICIADA"
+        );
+    }
+    
+    public synchronized String obterHashRemocaoBlockchain(
+            String idPassageiro
+    ) {
+        if (idPassageiro == null || idPassageiro.isBlank()) {
+            return null;
+        }
+    
+        if (hashesRemocaoBlockchain == null) {
+            hashesRemocaoBlockchain = new HashMap<>();
+        }
+    
+        return hashesRemocaoBlockchain.get(idPassageiro);
+    }
+    
+    public synchronized void atualizarEstadoRemocaoBlockchain(
+            String idPassageiro,
+            String estado,
+            String hash
+    ) {
+        if (idPassageiro == null || idPassageiro.isBlank()) {
+            throw new IllegalArgumentException(
+                    "O ID global do passageiro deve ser informado."
+            );
+        }
+    
+        if (estado == null || estado.isBlank()) {
+            throw new IllegalArgumentException(
+                    "O estado da remoção deve ser informado."
+            );
+        }
+    
+        if (estadosRemocaoBlockchain == null) {
+            estadosRemocaoBlockchain = new HashMap<>();
+        }
+    
+        if (hashesRemocaoBlockchain == null) {
+            hashesRemocaoBlockchain = new HashMap<>();
+        }
+    
+        estadosRemocaoBlockchain.put(idPassageiro, estado);
+    
+        if (hash != null && !hash.isBlank()) {
+            hashesRemocaoBlockchain.put(idPassageiro, hash);
+        }
+    }
+
+    public synchronized void limparHashRemocaoBlockchain(
+            String idPassageiro
+    ) {
+        if (hashesRemocaoBlockchain != null) {
+            hashesRemocaoBlockchain.remove(idPassageiro);
+        }
+    }
+    
+    public synchronized String obterEstadoReativacaoBlockchain(String idPassageiro) {
+        if (idPassageiro == null || idPassageiro.isBlank()) {
+            return null;
+        }
+    
+        if (estadosReativacaoBlockchain == null) {
+            estadosReativacaoBlockchain = new HashMap<>();
+        }
+    
+        return estadosReativacaoBlockchain.getOrDefault(
+                idPassageiro,
+                "NAO_INICIADA"
+        );
+    }
+
+    public synchronized String obterHashReativacaoBlockchain(String idPassageiro) {
+        if (idPassageiro == null || idPassageiro.isBlank()) {
+            return null;
+        }
+    
+        if (hashesReativacaoBlockchain == null) {
+            hashesReativacaoBlockchain = new HashMap<>();
+        }
+    
+        return hashesReativacaoBlockchain.get(idPassageiro);
+    }
+
+    public synchronized void atualizarEstadoReativacaoBlockchain(
+            String idPassageiro,
+            String estado,
+            String hash) {
+    
+        if (idPassageiro == null || idPassageiro.isBlank()
+                || estado == null || estado.isBlank()) {
+            throw new IllegalArgumentException(
+                    "Passageiro e estado da reativação devem ser informados."
+            );
+        }
+    
+        if (estadosReativacaoBlockchain == null) {
+            estadosReativacaoBlockchain = new HashMap<>();
+        }
+    
+        if (hashesReativacaoBlockchain == null) {
+            hashesReativacaoBlockchain = new HashMap<>();
+        }
+    
+        estadosReativacaoBlockchain.put(idPassageiro, estado);
+    
+        if (hash != null && !hash.isBlank()) {
+            hashesReativacaoBlockchain.put(idPassageiro, hash);
+        }
+    }
+
+    public synchronized void limparHashReativacaoBlockchain(String idPassageiro) {
+        if (idPassageiro == null || idPassageiro.isBlank()) {
+            return;
+        }
+    
+        if (hashesReativacaoBlockchain == null) {
+            hashesReativacaoBlockchain = new HashMap<>();
+        }
+    
+        hashesReativacaoBlockchain.remove(idPassageiro);
+    }
+    
+    public String obterEstadoConclusaoFinanceira(String idTransacao) {
+        garantirReservasPendentes();
+    
+        ReservaPendente reserva = reservasPendentes.get(idTransacao);
+    
+        if (reserva == null || reserva.estadoConclusaoFinanceira == null) {
+            return "NAO_INICIADA";
+        }
+    
+        return reserva.estadoConclusaoFinanceira;
+    }
+    
+    public String obterHashConclusaoFinanceira(String idTransacao) {
+        garantirReservasPendentes();
+    
+        ReservaPendente reserva = reservasPendentes.get(idTransacao);
+    
+        if (reserva == null) {
+            return null;
+        }
+    
+        return reserva.hashConclusaoFinanceira;
+    }
+    
+    public void atualizarEstadoConclusaoFinanceira(
+            String idTransacao,
+            String estado,
+            String hash
+    ) {
+        garantirReservasPendentes();
+    
+        ReservaPendente reserva = reservasPendentes.get(idTransacao);
+    
+        if (reserva == null) {
+            throw new IllegalArgumentException(
+                    "Reserva não encontrada: " + idTransacao
+            );
+        }
+    
+        reserva.estadoConclusaoFinanceira = estado;
+    
+        if (hash != null) {
+            reserva.hashConclusaoFinanceira = hash;
+        } else if ("NAO_INICIADA".equals(estado)) {
+            reserva.hashConclusaoFinanceira = null;
+        }
+    }
+    
+    
     /*
     Esse trecho trata da coordenação de reservas em multiplos servidores, usando métodos para
     Preparar uma reserva, confirmar ela ou cancelar, evitando reservas parciais
@@ -817,19 +1106,39 @@ public class corrida {
 
     // Informações necessárias para confirmar ou desfazer uma reserva.
     private static class ReservaPendente {
+    
         String idPassageiro;
         String origem;
         String destino;
         int[] vetor;
         String estado;
+    
+        // Controle do registro do passageiro na blockchain.
+        String estadoBlockchain;
+        String hashTransacaoBlockchain;
 
-        ReservaPendente(String idPassageiro, String origem, String destino, int[] vetor) {
-
+        // Controle da conclusão financeira do trecho.
+        String estadoConclusaoFinanceira;
+        String hashConclusaoFinanceira;
+    
+        ReservaPendente(
+                String idPassageiro,
+                String origem,
+                String destino,
+                int[] vetor
+        ) {
+    
             this.idPassageiro = idPassageiro;
             this.origem = origem;
             this.destino = destino;
             this.vetor = vetor.clone();
             this.estado = "PREPARADA";
+    
+            this.estadoBlockchain = "PENDENTE";
+            this.hashTransacaoBlockchain = null;
+
+            this.estadoConclusaoFinanceira = "NAO_INICIADA";
+            this.hashConclusaoFinanceira = null;
         }
     }
 }

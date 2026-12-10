@@ -580,45 +580,49 @@ contract ContratoVAIJUNTO {
         bytes32 idReserva,
         uint256 indice
     ) external {
-
+    
         ReservaFinanceira storage reserva =
             reservasFinanceiras[idReserva];
-
+    
         if (!reserva.existe) {
             revert RequisitoNaoAtendido(1);
         }
+    
         require(!reserva.cancelada, "Reserva cancelada.");
-        require(!reserva.finalizada, "Reserva ja finalizada.");
-
+    
         require(
             indice < trechosFinanceiros[idReserva].length,
             "Indice invalido."
         );
-
+    
         TrechoFinanceiro storage trecho =
             trechosFinanceiros[idReserva][indice];
-
+    
         require(
             msg.sender == trecho.motorista,
             "Somente o motorista do trecho pode confirmar."
         );
-
+    
+        // Uma repetição da confirmação não produz efeitos adicionais.
+        if (trecho.concluido) {
+            return;
+        }
+    
+        require(
+            !reserva.finalizada,
+            "Reserva ja finalizada."
+        );
+    
         require(
             trecho.estado == EstadoTrechoFinanceiro.COMPROMETIDO,
             "Trecho nao esta comprometido."
         );
-
-        require(
-            !trecho.concluido,
-            "Trecho ja foi concluido."
-        );
-
+    
         // Registra a conclusão individual, sem transferir créditos.
         trecho.concluido = true;
-
-        // Verifica se todos os motoristas já concluíram seus trechos.
+    
         bool todosConcluidos = true;
-
+    
         for (
             uint256 i = 0;
             i < trechosFinanceiros[idReserva].length;
@@ -629,28 +633,26 @@ contract ContratoVAIJUNTO {
                 break;
             }
         }
-
-        // Enquanto houver trecho pendente, nenhum pagamento é liberado.
+    
         if (!todosConcluidos) {
             return;
         }
-
+    
         // Todos concluíram: libera os pagamentos na mesma transação.
         reserva.finalizada = true;
-
+    
         for (
             uint256 i = 0;
             i < trechosFinanceiros[idReserva].length;
             i++
         ) {
-
             TrechoFinanceiro storage trechoPago =
                 trechosFinanceiros[idReserva][i];
-
+    
             trechoPago.estado = EstadoTrechoFinanceiro.PAGO;
-
+    
             saldoDisponivel[trechoPago.motorista] += trechoPago.valor;
-
+    
             emit TrechoFinanceiroPago(
                 idReserva,
                 i,
@@ -658,7 +660,7 @@ contract ContratoVAIJUNTO {
                 trechoPago.valor
             );
         }
-
+    
         saldoComprometido[reserva.cliente] -= reserva.valorTotal;
     }
 
@@ -786,7 +788,7 @@ contract ContratoVAIJUNTO {
             reserva.cliente,
             totalReembolsado,
             totalRetido
-        );_cancelarReserva
+        );
     }
 
     function consultarReservaFinanceira(bytes32 idReserva)

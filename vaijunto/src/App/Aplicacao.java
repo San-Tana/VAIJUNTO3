@@ -3,6 +3,7 @@ package vaijunto.src.App;
 import java.io.*;
 import java.net.*;
 import java.util.Scanner;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
@@ -15,6 +16,9 @@ public class Aplicacao {
     // Variáveis dinâmicas para conexão
     private static String hostServidor = "localhost";
     private static int portaServidor = 5000;
+
+    private static String ultimaResposta = "";
+    private static List<String> ultimoHistorico = new ArrayList<>();
 
     public static void main(String[] args) {
         // Captura os argumentos da linha de comando, se existirem
@@ -107,36 +111,154 @@ public class Aplicacao {
                         if (!idCorrida.isEmpty()) {
                             System.out.print("""
                                 O que deseja fazer com essa corrida?
-                                1. Cancelar/finalizar (motorista)
-                                2. Avaliar
-                                3. Denunciar
-                                4. Voltar""");
-
-                            System.out.print("Escolha: ");
+                                1. Cancelar reserva
+                                2. Concluir corrida (motorista)
+                                3. Avaliar usuário
+                                4. Contestar avaliação
+                                5. Consultar avaliação
+                                6. Consultar contestação
+                                7. Consultar reputação
+                                8. Voltar
+                        
+                                Escolha: """);
+                        
                             opcao = scan.nextLine().trim();
-
+                        
                             switch (opcao) {
                                 case "1":
-                                    resposta = requisicao("FINALIZAR|" + Usuario + "|" + idCorrida);
+                                    resposta = requisicao(
+                                        "FINALIZAR|" + Usuario + "|" + idCorrida
+                                    );
                                     break;
-
+                        
                                 case "2":
-                                    // Implementaremos a avaliação posteriormente.
+                                    resposta = requisicao(
+                                        "CONCLUIR|" + Usuario + "|" + idCorrida
+                                    );
                                     break;
-
-                                case "3":
-                                    // Implementaremos a denúncia posteriormente.
+                        
+                                case "3": {
+                                    String idGlobalCorrida =
+                                        selecionarCorridaParaAvaliacao(idCorrida, scan);
+                                
+                                    if (idGlobalCorrida == null) {
+                                        break;
+                                    }
+                                
+                                    System.out.print("ID global do usuário que deseja avaliar: ");
+                                    String idAvaliado = scan.nextLine().trim();
+                                
+                                    System.out.print("Nota (1 a 5): ");
+                                    String nota = scan.nextLine().trim();
+                                
+                                    System.out.print("Comentário: ");
+                                    String comentario = scan.nextLine();
+                                
+                                    resposta = requisicao(
+                                        "AVALIAR|" + Usuario + "|" +
+                                        idGlobalCorrida + ";" + idAvaliado + ";" +
+                                        nota + ";" + comentario
+                                    );
+                                
                                     break;
-
-                                case "4":
+                                }
+                                
+                                case "4": {
+                                    String idGlobalCorrida =
+                                        selecionarCorridaParaAvaliacao(idCorrida, scan);
+                                
+                                    if (idGlobalCorrida == null) {
+                                        break;
+                                    }
+                                
+                                    System.out.print("ID global de quem realizou a avaliação: ");
+                                    String idAvaliador = scan.nextLine().trim();
+                                
+                                    System.out.print("Motivo da contestação: ");
+                                    String motivo = scan.nextLine();
+                                
+                                    resposta = requisicao(
+                                        "CONTESTAR_AVALIACAO|" + Usuario + "|" +
+                                        idGlobalCorrida + ";" + idAvaliador + ";" + motivo
+                                    );
+                                
                                     break;
+                                }
+                                
+                                case "5": {
+                                    String idGlobalCorrida =
+                                        selecionarCorridaParaAvaliacao(idCorrida, scan);
+                                
+                                    if (idGlobalCorrida == null) {
+                                        break;
+                                    }
+                                
+                                    System.out.print("ID global do avaliador: ");
+                                    String idAvaliador = scan.nextLine().trim();
+                                
+                                    System.out.print("ID global do avaliado: ");
+                                    String idAvaliado = scan.nextLine().trim();
+                                
+                                    resposta = requisicao(
+                                        "CONSULTAR_AVALIACAO|" + Usuario + "|" +
+                                        idGlobalCorrida + ";" + idAvaliador + ";" + idAvaliado
+                                    );
+                                
+                                    if (resposta.equals("OK")) {
+                                        System.out.println("Dados da avaliação:");
+                                        System.out.println(obterDadosResposta());
+                                    }
+                                
+                                    break;
+                                }
 
+                                case "6": {
+                                    String idGlobalCorrida =
+                                        selecionarCorridaParaAvaliacao(idCorrida, scan);
+                                
+                                    if (idGlobalCorrida == null) {
+                                        break;
+                                    }
+                                
+                                    System.out.print("ID global do avaliador: ");
+                                    String idAvaliador = scan.nextLine().trim();
+                                
+                                    System.out.print("ID global do avaliado: ");
+                                    String idAvaliado = scan.nextLine().trim();
+                                
+                                    resposta = requisicao(
+                                        "CONSULTAR_CONTESTACAO|" + Usuario + "|" +
+                                        idGlobalCorrida + ";" + idAvaliador + ";" + idAvaliado
+                                    );
+                                
+                                    if (resposta.equals("OK")) {
+                                        System.out.println("Dados da contestação:");
+                                        System.out.println(obterDadosResposta());
+                                    }
+                                
+                                    break;
+                                }
+                        
+                                case "7": {
+                                    System.out.print("ID global do usuário: ");
+                                    String idUsuario = scan.nextLine().trim();
+                        
+                                    resposta = requisicao(
+                                        "CONSULTAR_REPUTACAO|" + Usuario + "|" + idUsuario
+                                    );
+                        
+                                    if (resposta.equals("OK")) {
+                                        System.out.println("Dados da reputação:");
+                                        System.out.println(obterDadosResposta());
+                                    }
+                                    break;
+                                }
+                        
+                                case "8":
+                                    break;
+                        
                                 default:
                                     System.out.println("Opção inválida.");
-                            }
-
-                            if (resposta != null) {
-                                System.out.println(resposta);
                             }
                         }
                     }
@@ -170,6 +292,8 @@ public class Aplicacao {
                 return "ERRO";
             }
 
+            ultimaResposta = linha;
+
             String resposta[] = linha.split("\\|", 3);
             if (resposta[0].equals("OK")) {
                 if (resposta[1].equals(okays.USUARIO_LOGADO) || resposta[1].equals(okays.USUARIO_REGISTRADO)) {
@@ -177,14 +301,18 @@ public class Aplicacao {
                     logado = true;
                 }
                 else if (resposta[1].startsWith("HISTORICO_")) {
+                    ultimoHistorico.clear();
+                
                     if (resposta.length >= 3 && !resposta[2].isEmpty()) {
-                        List<String> corridas = Arrays.asList(resposta[2].split("~", -1));
-
+                        ultimoHistorico = new ArrayList<>(
+                            Arrays.asList(resposta[2].split("~", -1))
+                        );
+                
                         if (resposta[1].equals("HISTORICO_PARCIAL")) {
                             System.out.println("\nAviso: histórico parcial. Alguns servidores não responderam.");
                         }
-
-                        servicosClient.exibirCorridas(corridas);
+                
+                        servicosClient.exibirCorridas(ultimoHistorico);
                     }
                 }
                 else if (resposta[1].equals(okays.CORRIDA_ENCONTRADA)) {
@@ -206,4 +334,91 @@ public class Aplicacao {
             return "ERRO";
         }
     }
+
+    private static String obterDadosResposta() {
+        String[] resposta = ultimaResposta.split("\\|", 3);
+
+        if (resposta.length < 2 || !resposta[0].equals("OK")) {
+            return "";
+        }
+
+        return resposta.length == 3 ? resposta[2] : resposta[1];
+    }
+
+    private static String buscarCorridaHistorico(String idCorrida) {
+        for (String registro : ultimoHistorico) {
+            String[] dados = registro.split(";", 6);
+
+            if (dados.length >= 2 && dados[1].equals(idCorrida)) {
+                return registro;
+            }
+        }
+
+        return null;
+    }
+
+    private static String selecionarCorridaParaAvaliacao(String idCorrida, Scanner scan) {
+        String registro = buscarCorridaHistorico(idCorrida);
+    
+        if (registro == null) {
+            System.out.println("Corrida não encontrada no histórico.");
+            return null;
+        }
+    
+        String[] dados = registro.split(";", 6);
+    
+        // Corrida direta: o próprio ID já pode ser utilizado.
+        if (dados[0].equals("DIRETA")) {
+            return dados[1];
+        }
+    
+        // Corrida composta: precisamos escolher uma etapa.
+        if (dados[0].equals("COMPOSTA")) {
+            String[] etapas = dados[5].split("#", -1);
+    
+            System.out.println("\nEtapas disponíveis para avaliação:");
+    
+            for (int i = 0; i < etapas.length; i++) {
+                String[] etapa = etapas[i].split(";", 7);
+    
+                if (etapa.length < 7) {
+                    continue;
+                }
+    
+                System.out.println(
+                    (i + 1) + ". " +
+                    etapa[1] + " -> " + etapa[2] +
+                    " | Motorista: " + etapa[5]
+                );
+            }
+    
+            System.out.print("\nEscolha a etapa: ");
+    
+            try {
+                int escolha = Integer.parseInt(scan.nextLine().trim());
+    
+                if (escolha < 1 || escolha > etapas.length) {
+                    System.out.println("Etapa inválida.");
+                    return null;
+                }
+    
+                String[] etapaSelecionada =
+                    etapas[escolha - 1].split(";", 7);
+    
+                if (etapaSelecionada.length < 7) {
+                    System.out.println("Dados da etapa inválidos.");
+                    return null;
+                }
+    
+                return etapaSelecionada[0];
+    
+            } catch (NumberFormatException e) {
+                System.out.println("Escolha inválida.");
+                return null;
+            }
+        }
+    
+        return null;
+    }
+    
 }

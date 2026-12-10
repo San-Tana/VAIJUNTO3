@@ -31,6 +31,8 @@ import org.web3j.tuples.generated.Tuple6;
 import org.web3j.tuples.generated.Tuple10;
 import org.web3j.protocol.core.methods.response.EthGetTransactionReceipt;
 import org.web3j.protocol.exceptions.TransactionException;
+import org.web3j.protocol.core.RemoteFunctionCall;
+import org.web3j.tuples.generated.Tuple5;
 
 import vaijunto.src.model.cliente;
 
@@ -39,7 +41,42 @@ public class ServicoBlockchain implements AutoCloseable {
         CONFIRMADA,
         REJEITADA,
         PENDENTE
-    }    
+    }
+
+    public record DadosAvaliacao(
+            String enderecoAvaliado,
+            BigInteger nota,
+            String comentario,
+            BigInteger horario,
+            boolean existe,
+            boolean removida
+    ) {}
+    
+    public record DadosContestacaoAvaliacao(
+            boolean contestada,
+            boolean analisada,
+            boolean aceita,
+            String motivoContestacao,
+            String motivoRemocao
+    ) {}
+    
+    public record DadosReputacao(
+            BigInteger somaNotas,
+            BigInteger quantidade,
+            BigInteger mediaCentesimos
+    ) {
+    
+        /**
+         * Converte a média retornada pelo contrato
+         * para um valor decimal.
+         *
+         * Exemplo: 450 -> 4.50
+         */
+        public BigDecimal media() {
+            return new BigDecimal(mediaCentesimos)
+                    .movePointLeft(2);
+        }
+    }
 
     private static final String CAMINHO_CARTEIRA =
             "wallets/UTC--2026-12-07T21-19-04.607019661Z--1447cdec74a1a3699741148ecfc78c229aab6cec.json";
@@ -146,6 +183,22 @@ public class ServicoBlockchain implements AutoCloseable {
                 carteira,
                 provedorGas
         );
+
+        // 9. Confirma que a carteira carregada é realmente
+        // o administrador registrado no contrato.
+        String administradorRegistrado =
+                contrato.administrador().send();
+        
+        if (!carteira.getAddress().equalsIgnoreCase(
+                administradorRegistrado
+        )) {
+        
+            web3j.shutdown();
+        
+            throw new SecurityException(
+                    "A carteira configurada não é o administrador do contrato."
+            );
+        }
     }
 
     private static String obterEnderecoNodo() {
@@ -771,15 +824,13 @@ public class ServicoBlockchain implements AutoCloseable {
         ContratoVAIJUNTO contratoMotorista =
                 contratoDoUsuario(motorista);
 
-        TransactionReceipt recibo =
+        return executarTransacaoAvaliacao(
                 contratoMotorista.concluirTrecho(
                         gerarHash32(idReserva),
                         indice
-                ).send();
-
-        verificarTransacao(recibo);
-
-        return recibo;
+                ),
+                "conclusão do trecho financeiro"
+        );
     }
 
     // =====================================================
@@ -788,23 +839,96 @@ public class ServicoBlockchain implements AutoCloseable {
 
 
     /**
-     * Cancela uma reserva inteira.
+     * Cancela uma reserva financeira inteira. O cancelamento é assinado pela carteira do passageiro.
      */
     public TransactionReceipt cancelarReserva(
             cliente passageiro,
             String idReserva
     ) throws Exception {
-
+    
+        if (passageiro == null
+                || idReserva == null || idReserva.isBlank()) {
+    
+            throw new IllegalArgumentException(
+                    "Dados da reserva para cancelamento invalidos."
+            );
+        }
+    
+        // Carregar a carteira antes de iniciar o envio.
         ContratoVAIJUNTO contratoPassageiro =
                 contratoDoUsuario(passageiro);
-
-        TransactionReceipt recibo =
-                contratoPassageiro.cancelarReserva(
-                        gerarHash32(idReserva)
-                ).send();
-
+    
+        TransactionReceipt recibo;
+    
+        try {
+    
+            recibo = contratoPassageiro.cancelarReserva(
+                    gerarHash32(idReserva)
+            ).send();
+    
+        } catch (TransactionException e) {
+    
+            Optional<TransactionReceipt> reciboExcecao =
+                    e.getTransactionReceipt();
+    
+            if (reciboExcecao.isPresent()) {
+                verificarTransacao(reciboExcecao.get());
+                return reciboExcecao.get();
+            }
+    
+            Optional<String> hash = e.getTransactionHash();
+    
+            if (hash.isPresent()) {
+    
+                try {
+    
+                    Optional<TransactionReceipt> reciboRede =
+                            consultarReciboTransacao(hash.get());
+    
+                    if (reciboRede.isPresent()) {
+                        verificarTransacao(reciboRede.get());
+                        return reciboRede.get();
+                    }
+    
+                } catch (IOException erroConsulta) {
+    
+                    throw new ResultadoTransacaoDesconhecidoException(
+                            "Nao foi possivel consultar o recibo do cancelamento.",
+                            hash.get(),
+                            erroConsulta
+                    );
+                }
+            }
+    
+            throw new ResultadoTransacaoDesconhecidoException(
+                    "Nao foi possivel confirmar o resultado do cancelamento.",
+                    hash.orElse(null),
+                    e
+            );
+    
+        } catch (Exception e) {
+    
+            // Falha inesperada durante o envio:
+            // nao podemos presumir que a transacao nao foi enviada.
+            throw new ResultadoTransacaoDesconhecidoException(
+                    "Falha inesperada durante o envio do cancelamento financeiro.",
+                    null,
+                    e
+            );
+        }
+    
+        if (recibo == null) {
+            throw new ResultadoTransacaoDesconhecidoException(
+                    "A blockchain nao retornou um recibo para o cancelamento.",
+                    null,
+                    null
+            );
+        }
+    
+        // Verificar fora do try para nao transformar uma rejeicao
+        // comprovada pela blockchain em resultado desconhecido.
         verificarTransacao(recibo);
-
+    
         return recibo;
     }
 
@@ -1045,6 +1169,101 @@ public class ServicoBlockchain implements AutoCloseable {
         return recibo;
     }
 
+    public TransactionReceipt registrarParticipanteCorrida(
+            String idGlobal,
+            String idPassageiro
+    ) throws Exception {
+    
+        validarIdGlobal(idGlobal);
+        validarIdGlobal(idPassageiro);
+    
+        ContratoVAIJUNTO contratoEmpresa = contratoDaEmpresa();
+    
+        return executarTransacaoAvaliacao(
+                contratoEmpresa.registrarParticipanteCorrida(
+                        idGlobal,
+                        idPassageiro
+                ),
+                "registro do participante na corrida"
+        );
+    }
+
+    public TransactionReceipt garantirParticipanteAtivo(
+            String idGlobal,
+            String idPassageiro
+    ) throws Exception {
+    
+        // Verifica o estado atual na blockchain.
+        boolean ativo = consultarParticipanteAtivo(
+                idGlobal,
+                idPassageiro
+        );
+    
+        // Se já estiver ativo, não precisamos enviar outra transação.
+        if (ativo) {
+            return null;
+        }
+    
+        // Caso esteja inativo, registra novamente.
+        return registrarParticipanteCorrida(
+                idGlobal,
+                idPassageiro
+        );
+    }
+    
+    
+
+    public TransactionReceipt removerParticipanteCorrida(
+            String idGlobal,
+            String idPassageiro
+    ) throws Exception {
+    
+        validarIdGlobal(idGlobal);
+        validarIdGlobal(idPassageiro);
+    
+        ContratoVAIJUNTO contratoEmpresa = contratoDaEmpresa();
+    
+        return executarTransacaoAvaliacao(
+                contratoEmpresa.removerParticipanteCorrida(
+                        idGlobal,
+                        idPassageiro
+                ),
+                "remoção do participante da corrida"
+        );
+    }
+    
+    public boolean consultarParticipanteAtivo(
+            String idGlobal,
+            String idPassageiro
+    ) throws Exception {
+    
+        validarIdGlobal(idGlobal);
+        validarIdGlobal(idPassageiro);
+    
+        // Converte o ID global da corrida para bytes32.
+        byte[] idCorridaHash = org.web3j.crypto.Hash.sha3(
+                idGlobal.getBytes(java.nio.charset.StandardCharsets.UTF_8)
+        );
+    
+        // Localiza a carteira associada ao ID global do passageiro.
+        String enderecoPassageiro =
+                consultarEnderecoPorIdGlobal(idPassageiro);
+    
+        if (enderecoPassageiro == null || enderecoPassageiro.isBlank()
+                || enderecoPassageiro.equals(
+                        "0x0000000000000000000000000000000000000000")) {
+            throw new IllegalStateException(
+                    "Não foi encontrada uma carteira para o passageiro."
+            );
+        }
+    
+        // Consulta o estado atual do participante diretamente na blockchain.
+        return contrato.participanteAtivo(
+                idCorridaHash,
+                enderecoPassageiro
+        ).send();
+    }
+
     // =====================================================
     // VALIDAR VALORES
     // =====================================================
@@ -1193,8 +1412,423 @@ public class ServicoBlockchain implements AutoCloseable {
         // A transação foi executada com sucesso.
         return EstadoConsultaTransacao.CONFIRMADA;
     }
+
+
+    // =====================================================
+    // AVALIAÇÕES
+    // =====================================================
+
+    /**
+     * Registra uma avaliação em nome do próprio avaliador. A transação é assinada pela carteira individual
+     * do avaliador. O contrato valida se ambos participaram da corrida, se ela foi concluída e se a avaliação é permitida.
+     */
+    public TransactionReceipt registrarAvaliacao(
+            cliente avaliador,
+            String idGlobal,
+            cliente avaliado,
+            int nota,
+            String comentario
+    ) throws Exception {
     
+        validarIdGlobal(idGlobal);
     
+        if (avaliador == null || avaliado == null) {
+            throw new IllegalArgumentException(
+                    "Avaliador e avaliado devem ser informados."
+            );
+        }
+    
+        if (nota < 1 || nota > 5) {
+            throw new IllegalArgumentException(
+                    "A nota deve estar entre 1 e 5."
+            );
+        }
+    
+        String idAvaliado = avaliado.getIdGlobal();
+    
+        validarIdGlobal(idAvaliado);
+    
+        String texto = normalizarComentario(comentario);
+    
+        ContratoVAIJUNTO contratoUsuario =
+                contratoDoUsuario(avaliador);
+    
+        return executarTransacaoAvaliacao(
+                contratoUsuario.registrarAvaliacao(
+                        idGlobal,
+                        idAvaliado,
+                        BigInteger.valueOf(nota),
+                        texto
+                ),
+                "registro da avaliação"
+        );
+    }
+
+    /* 
+    * Sobrecarga: Registra uma avaliação utilizando o identificador global do usuário avaliado.
+    * Permite avaliar usuários de outras empresas sem precisar instanciar um objeto
+    * cliente local para representá-los.
+    */
+    public TransactionReceipt registrarAvaliacao(
+            cliente avaliador,
+            String idGlobal,
+            String idAvaliado,
+            int nota,
+            String comentario
+    ) throws Exception {
+    
+        validarIdGlobal(idGlobal);
+        validarIdGlobal(idAvaliado);
+    
+        if (avaliador == null) {
+            throw new IllegalArgumentException(
+                    "O avaliador deve ser informado."
+            );
+        }
+    
+        if (nota < 1 || nota > 5) {
+            throw new IllegalArgumentException(
+                    "A nota deve estar entre 1 e 5."
+            );
+        }
+    
+        // Confere se o avaliador corresponde à corrida.
+        String idAvaliador = avaliador.getIdGlobal();
+    
+        validarIdGlobal(idAvaliador);
+    
+        String texto = normalizarComentario(comentario);
+    
+        // Consulta a carteira pública do avaliado.
+        String enderecoAvaliado =
+                consultarEnderecoPorIdGlobal(idAvaliado);
+    
+        validarEndereco(enderecoAvaliado);
+    
+        // A transação é assinada pela carteira do avaliador.
+        ContratoVAIJUNTO contratoUsuario =
+                contratoDoUsuario(avaliador);
+    
+        return executarTransacaoAvaliacao(
+                contratoUsuario.registrarAvaliacao(
+                        idGlobal,
+                        idAvaliado,
+                        BigInteger.valueOf(nota),
+                        texto
+                ),
+                "registro da avaliação"
+        );
+    }
+
+    /**
+     * Permite que a pessoa avaliada conteste uma avaliação recebida. A transação é assinada pela carteira da própria pessoa avaliada.
+     */
+    public TransactionReceipt contestarAvaliacao(
+            cliente avaliado,
+            String idGlobal,
+            String enderecoAvaliador,
+            String motivo
+    ) throws Exception {
+    
+        validarIdGlobal(idGlobal);
+        validarEndereco(enderecoAvaliador);
+    
+        validarTextoObrigatorio(
+                motivo,
+                "O motivo da contestação"
+        );
+    
+        ContratoVAIJUNTO contratoUsuario =
+                contratoDoUsuario(avaliado);
+    
+        return executarTransacaoAvaliacao(
+                contratoUsuario.contestarAvaliacao(
+                        idGlobal,
+                        enderecoAvaliador,
+                        motivo
+                ),
+                "contestação da avaliação"
+        );
+    }
+
+    /**
+     * Analisa uma contestação utilizando a carteira administrativa.
+     * Se aceitar, a avaliação deixa de compor a reputação.
+     * Se rejeitar, a avaliação permanece válida.
+     */
+    public TransactionReceipt analisarContestacaoAvaliacao(
+            String idGlobal,
+            String enderecoAvaliador,
+            String enderecoAvaliado,
+            boolean aceitar,
+            String justificativa
+    ) throws Exception {
+    
+        validarIdGlobal(idGlobal);
+        validarEndereco(enderecoAvaliador);
+        validarEndereco(enderecoAvaliado);
+    
+        validarTextoObrigatorio(
+                justificativa,
+                "A justificativa da análise"
+        );
+    
+        return executarTransacaoAvaliacao(
+                contrato.analisarContestacaoAvaliacao(
+                        idGlobal,
+                        enderecoAvaliador,
+                        enderecoAvaliado,
+                        aceitar,
+                        justificativa
+                ),
+                "análise da contestação"
+        );
+    }
+
+    /**
+     * Remove administrativamente uma avaliação.
+     * A avaliação permanece registrada no histórico da blockchain,
+     * mas deixa de compor a reputação do usuário.
+     */
+    public TransactionReceipt removerAvaliacao(
+            String idGlobal,
+            String enderecoAvaliador,
+            String enderecoAvaliado,
+            String motivo
+    ) throws Exception {
+    
+        validarIdGlobal(idGlobal);
+        validarEndereco(enderecoAvaliador);
+        validarEndereco(enderecoAvaliado);
+    
+        validarTextoObrigatorio(
+                motivo,
+                "O motivo da remoção"
+        );
+    
+        return executarTransacaoAvaliacao(
+                contrato.removerAvaliacao(
+                        idGlobal,
+                        enderecoAvaliador,
+                        enderecoAvaliado,
+                        motivo
+                ),
+                "remoção da avaliação"
+        );
+    }
+
+    /**
+     * Consulta uma avaliação específica.
+     */
+    public DadosAvaliacao consultarAvaliacao(
+            String idGlobal,
+            String enderecoAvaliador,
+            String enderecoAvaliado
+    ) throws Exception {
+    
+        validarIdGlobal(idGlobal);
+        validarEndereco(enderecoAvaliador);
+        validarEndereco(enderecoAvaliado);
+    
+        Tuple6<String, BigInteger, String, BigInteger,
+                Boolean, Boolean> resultado =
+                contrato.consultarAvaliacao(
+                        idGlobal,
+                        enderecoAvaliador,
+                        enderecoAvaliado
+                ).send();
+    
+        return new DadosAvaliacao(
+                resultado.getValue1(),
+                resultado.getValue2(),
+                resultado.getValue3(),
+                resultado.getValue4(),
+                resultado.getValue5(),
+                resultado.getValue6()
+        );
+    }
+
+    /**
+     * Consulta o estado de uma contestação.
+     */
+    public DadosContestacaoAvaliacao consultarContestacaoAvaliacao(
+            String idGlobal,
+            String enderecoAvaliador,
+            String enderecoAvaliado
+    ) throws Exception {
+    
+        validarIdGlobal(idGlobal);
+        validarEndereco(enderecoAvaliador);
+        validarEndereco(enderecoAvaliado);
+    
+        Tuple5<Boolean, Boolean, Boolean, String, String> resultado =
+                contrato.consultarContestacaoAvaliacao(
+                        idGlobal,
+                        enderecoAvaliador,
+                        enderecoAvaliado
+                ).send();
+    
+        return new DadosContestacaoAvaliacao(
+                resultado.getValue1(),
+                resultado.getValue2(),
+                resultado.getValue3(),
+                resultado.getValue4(),
+                resultado.getValue5()
+        );
+    }
+
+    /**
+     * Consulta a reputação acumulada de uma carteira.
+     */
+    public DadosReputacao consultarReputacao(
+            String enderecoUsuario
+    ) throws Exception {
+    
+        validarEndereco(enderecoUsuario);
+    
+        Tuple3<BigInteger, BigInteger, BigInteger> resultado =
+                contrato.consultarReputacao(
+                        enderecoUsuario
+                ).send();
+    
+        return new DadosReputacao(
+                resultado.getValue1(),
+                resultado.getValue2(),
+                resultado.getValue3()
+        );
+    }
+
+    // =====================================================
+    // VALIDAÇÕES DAS AVALIAÇÕES
+    // =====================================================
+    
+    private void validarIdGlobal(String idGlobal) {
+    
+        if (idGlobal == null || idGlobal.isBlank()) {
+            throw new IllegalArgumentException(
+                    "Identificador global inválido."
+            );
+        }
+    }
+    
+    private void validarEndereco(String endereco) {
+    
+        if (endereco == null
+                || !WalletUtils.isValidAddress(endereco)) {
+    
+            throw new IllegalArgumentException(
+                    "Endereço de carteira inválido."
+            );
+        }
+    }
+    
+    /**
+     * Normaliza comentários opcionais.
+     */
+    private String normalizarComentario(String comentario) {
+    
+        String texto = comentario == null ? "" : comentario;
+    
+        if (texto.getBytes(StandardCharsets.UTF_8).length > 500) {
+            throw new IllegalArgumentException(
+                    "O comentário não pode ultrapassar 500 bytes."
+            );
+        }
+    
+        return texto;
+    }
+    
+    /**
+     * Valida textos obrigatórios e seu limite em bytes UTF-8.
+     */
+    private void validarTextoObrigatorio(
+            String texto,
+            String descricao
+    ) {
+    
+        if (texto == null || texto.isBlank()) {
+            throw new IllegalArgumentException(
+                    descricao + " deve ser informada."
+            );
+        }
+    
+        if (texto.getBytes(StandardCharsets.UTF_8).length > 500) {
+            throw new IllegalArgumentException(
+                    descricao + " não pode ultrapassar 500 bytes."
+            );
+        }
+    }
+
+    // =====================================================
+    // EXECUÇÃO DE TRANSAÇÕES DE AVALIAÇÃO
+    // =====================================================
+    
+    private TransactionReceipt executarTransacaoAvaliacao(
+            RemoteFunctionCall<TransactionReceipt> chamada,
+            String operacao
+    ) throws Exception {
+    
+        try {
+    
+            TransactionReceipt recibo = chamada.send();
+    
+            verificarTransacao(recibo);
+    
+            return recibo;
+    
+        } catch (TransactionException e) {
+    
+            Optional<TransactionReceipt> recibo =
+                    e.getTransactionReceipt();
+    
+            if (recibo.isPresent()) {
+                verificarTransacao(recibo.get());
+                return recibo.get();
+            }
+    
+            Optional<String> hash =
+                    e.getTransactionHash();
+    
+            if (hash.isPresent()) {
+    
+                try {
+    
+                    Optional<TransactionReceipt> reciboRede =
+                            consultarReciboTransacao(hash.get());
+    
+                    if (reciboRede.isPresent()) {
+                        verificarTransacao(reciboRede.get());
+                        return reciboRede.get();
+                    }
+    
+                } catch (IOException erroConsulta) {
+    
+                    throw new ResultadoTransacaoDesconhecidoException(
+                            "Não foi possível consultar o resultado de "
+                                    + operacao + ".",
+                            hash.get(),
+                            erroConsulta
+                    );
+                }
+            }
+    
+            throw new ResultadoTransacaoDesconhecidoException(
+                    "Não foi possível confirmar o resultado de "
+                            + operacao + ".",
+                    hash.orElse(null),
+                    e
+            );
+    
+        } catch (IOException e) {
+    
+            throw new ResultadoTransacaoDesconhecidoException(
+                    "Falha de comunicação durante " + operacao + ".",
+                    null,
+                    e
+            );
+        }
+    }
+
 
     // FINANCIAR GAS DE UMA CARTEIRA INDIVIDUAL
     /*Envia moeda nativa da carteira administrativa para a carteira de um usuário pagar as taxas de gas.

@@ -129,6 +129,7 @@ public class cliente {
         }
     }
 
+    // Usada em caso de falha de reserva
     public void removerCorrida(String id) {
         corridas.remove(id);
     }

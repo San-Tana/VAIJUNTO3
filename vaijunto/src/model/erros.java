@@ -14,6 +14,7 @@ public class erros {
     public static final String CORRIDA_FINALIZADA = "CORRIDA FINALIZADA";
     public static final String CORRIDA_JA_RESERVADA = "CORRIDA JA RESERVADA";
     public static final String CORRIDA_MOTORISTA = "CLIENTE EH O MOTORISTA";
+    public static final String CORRIDA_PASSAGEIRO = "CLIENTE NAO EH O MOTORISTA";
     public static final String CORRIDA_NAO_RESERVADA = "CLIENTE NAO RESERVOU A CORRIDA";
     public static final String HISTORICO_VAZIO = "HISTORICO VAZIO";
     public static final String MENSAGEM_INVALIDA = "MENSAGEM COM FORMATO INVÁLIDO";
@@ -31,6 +32,7 @@ public class erros {
     public static final String PERCURSO_INVALIDO = "PERCURSO_INVALIDO";
     public static final String FALHA_AO_SALVAR = "FALHA_AO_SALVAR_DADOS";
     public static final String FALHA_AO_CARREGAR = "FALHA_AO_CARREGAR_DADOS";
+    public static final String FALHA_CANCELAR = "FALHA_AO_CANCELAR_CORRIDA";
     public static final String FALHA_INTERNA = "FALHA_INTERNA";
     public static final String ETAPA_INVALIDA = "ETAPA_INVALIDA";
     public static final String ETAPA_DUPLICADA = "ETAPA_DUPLICADA";
@@ -40,5 +42,7 @@ public class erros {
     public static final String FALHA_AO_ABORTAR = "RESERVA_PENDENTE_NÃO_ABORTADA";
     public static final String HISTORICO_NAO_SALVO = "FALHA_AO_SALVAR_HISTORICO";
     public static final String TRANSACAO_PENDENTE = "TRANSACAO_PENDENTE";
-
+    public static final String CORRIDA_NAO_CONCLUIDA = "CORRIDA_NAO_CONCLUIDA";
+    public static final String CORRIDA_NAO_CANCELAVEL = "CORRIDA_NAO_CANCELAVEL";
+    public static final String REGISTRO_BLOCKCHAIN_PENDENTE = "REGISTRO_BLOCKCHAIN_PENDENTE";
 }

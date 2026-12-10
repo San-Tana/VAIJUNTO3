@@ -62,12 +62,14 @@ public class Aplicacao {
 
             else {
                 System.out.print("""
-                ------------VAIJUNTO------------
-                1. Procurar corrida
-                2. Nova corrida
-                3. Histórico
-                4. Sair
-                Escolher opção(Digite o número da opção): """);
+                    ------------VAIJUNTO------------
+                    1. Procurar corrida
+                    2. Nova corrida
+                    3. Histórico
+                    4. Consultar saldo
+                    5. Adicionar créditos
+                    6. Sair
+                    Escolher opção(Digite o número da opção): """);
                 opcao = scan.nextLine().trim();
 
                 if (opcao.equals("1")) {
@@ -265,7 +267,51 @@ public class Aplicacao {
                         }
                     }
                 }
-                else if (opcao.equals("4")) sair = 1;
+                
+                else if (opcao.equals("4")) {
+                
+                    resposta = requisicao(
+                        "CONSULTAR_SALDO|" + Usuario
+                    );
+                
+                    if (resposta.equals("OK")) {
+                        servicosClient.exibirSaldo(obterDadosResposta());
+                    }
+                }
+                
+                else if (opcao.equals("5")) {
+                
+                    String quantidade =
+                            servicosClient.solicitarCreditos(scan);
+                
+                    if (quantidade.startsWith("ERRO|")) {
+                        servicosClient.mensagensErros(
+                            quantidade.substring(5)
+                        );
+                        continue;
+                    }
+                
+                    resposta = requisicao(
+                        "ADICIONAR_CREDITOS|" + Usuario + "|" + quantidade
+                    );
+                
+                    if (resposta.equals("OK")) {
+                
+                        System.out.println(
+                            "Créditos adicionados com sucesso!"
+                        );
+                
+                        resposta = requisicao(
+                            "CONSULTAR_SALDO|" + Usuario
+                        );
+                
+                        if (resposta.equals("OK")) {
+                            servicosClient.exibirSaldo(obterDadosResposta());
+                        }
+                    }
+                }
+                
+                else if (opcao.equals("6")) sair = 1;
             }
         }
         
@@ -315,16 +361,6 @@ public class Aplicacao {
             ultimaResposta = linha;
 
             String resposta[] = linha.split("\\|", 3);
-
-            System.out.println("\n=== DEBUG LOGIN ===");
-            System.out.println("Código recebido: " + 
-                (resposta.length > 1 ? resposta[1] : "AUSENTE"));
-
-            System.out.println("Constante USUARIO_LOGADO: " + okays.USUARIO_LOGADO);
-            System.out.println("Constante USUARIO_REGISTRADO: " + okays.USUARIO_REGISTRADO);
-
-            System.out.println("Quantidade de campos: " + resposta.length);
-            System.out.println("===================\n");
 
             if (resposta[0].equals("OK")) {
                 if (resposta[1].equals(okays.USUARIO_LOGADO)

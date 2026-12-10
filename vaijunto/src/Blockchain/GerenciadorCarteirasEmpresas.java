@@ -81,6 +81,19 @@ public final class GerenciadorCarteirasEmpresas {
         return carregar(empresa);
     }
 
+    // Cria uma carteira ou reutiliza a existente.
+    public static Credentials criarOuCarregar(String empresa)
+            throws Exception {
+
+        Path caminho = obterCaminho(empresa);
+
+        if (Files.exists(caminho)) {
+            return carregar(empresa);
+        }
+
+        return criarPara(empresa);
+    }
+
     // Carrega a carteira institucional existente.
     public static Credentials carregar(String empresa)
             throws Exception {

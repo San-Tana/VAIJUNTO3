@@ -134,8 +134,9 @@ public class Servidor {
                         respostaLogin.substring(respostaLogin.lastIndexOf('|') + 1)
                             .contains(";"))
                     );
+
+                    saida.println(respostaLogin);
                 
-                    saida.println(servicosServidor.login(usuario));
                     break;
 
                 case "REGISTRO":
@@ -509,7 +510,7 @@ public class Servidor {
                             break;
                         }
 
-                        saida.println("OK|REGISTRO PUBLICADO");
+                        saida.println("OK|" + okays.REGISTRO_PUBLICADO);
 
                     } catch (Exception e) {
                         e.printStackTrace();
@@ -517,7 +518,26 @@ public class Servidor {
                     }
 
                     break;
-
+                
+                case "CONSULTAR_SALDO":
+                    saida.println(
+                        servicosServidor.consultarSaldo(usuario)
+                    );
+                    break;
+                
+                case "ADICIONAR_CREDITOS":
+                    if (operacao.length < 3) {
+                        saida.println("ERRO|" + erros.MENSAGEM_INVALIDA);
+                        break;
+                    }
+                
+                    saida.println(
+                        servicosServidor.adicionarCreditos(
+                            usuario,
+                            operacao[2]
+                        )
+                    );
+                    break;
                 
 
                 case "FINALIZAR":

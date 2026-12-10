@@ -187,14 +187,14 @@ public class servicosClient {
             System.out.println("\n========== OPÇÃO " + contador + " ==========");
 
             if (tipo.equals("DIRETA")) {
-
-                if (dados.length != 9) {
+            
+                if (dados.length != 8 && dados.length != 9) {
                     System.out.println("Dados da corrida inválidos.");
                     continue;
                 }
-
+            
                 String dia = formatarHorario(dados[5]);
-
+            
                 System.out.println("Tipo: Corrida direta");
                 System.out.println("ID: " + dados[1]);
                 System.out.println("Origem: " + dados[2]);
@@ -203,17 +203,19 @@ public class servicosClient {
                 System.out.println("Horário: " + dia);
                 System.out.println("ID global do motorista: " + dados[6]);
                 System.out.println("Vagas disponíveis: " + dados[7]);
-
-                System.out.println("Participantes:");
-                
-                String[] participantes = dados[8].split("#", -1);
-                
-                for (String participante : participantes) {
-                    System.out.println("  - " + participante);
+            
+                // Exibe os participantes quando estiverem disponíveis.
+                if (dados.length == 9 && !dados[8].isBlank()) {
+            
+                    System.out.println("Participantes:");
+            
+                    String[] participantes = dados[8].split("#", -1);
+            
+                    for (String participante : participantes) {
+                        System.out.println("  - " + participante);
+                    }
                 }
-                
-                
-
+            
             } else {
 
                 if (dados.length != 6) {
@@ -377,5 +379,40 @@ public class servicosClient {
             System.out.println("A transação ainda está pendente de confirmação.");
         else if (mensagem.equals(erros.SESSAO_INVALIDA))
             System.out.println("Sessão inválida ou expirada. Faça login novamente.");
+    }
+
+    // Solicita a quantidade de créditos desejada.
+    public static String solicitarCreditos(Scanner scan) {
+    
+        System.out.print(
+            "\nQuantidade de créditos que deseja adicionar: "
+        );
+    
+        String quantidade = scan.nextLine().trim();
+    
+        if (!quantidade.matches("[0-9]+")
+                || quantidade.matches("0+")) {
+    
+            return "ERRO|" + erros.ENTRADA_INVALIDA;
+        }
+    
+        return quantidade;
+    }
+    
+    // Exibe os saldos retornados pela blockchain.
+    public static void exibirSaldo(String resposta) {
+    
+        String[] dados = resposta.split(";", -1);
+    
+        if (dados.length != 3) {
+            System.out.println("Dados do saldo inválidos.");
+            return;
+        }
+    
+        System.out.println("\n=== SALDO VAIJUNTO ===");
+        System.out.println("Disponível: " + dados[0] + " créditos");
+        System.out.println("Comprometido: " + dados[1] + " créditos");
+        System.out.println("Total: " + dados[2] + " créditos");
+        System.out.println("======================");
     }
 }

@@ -16,9 +16,6 @@ import org.web3j.tx.gas.StaticGasProvider;
 
 public class ImplantarRegistroOcorrencias {
 
-    private static final String CAMINHO_CARTEIRA =
-            "wallets/UTC--2026-12-07T21-19-04.607019661Z--1447cdec74a1a3699741148ecfc78c229aab6cec.json";
-
     private static final String CAMINHO_CONTRATO_PRINCIPAL =
             "contracts/ContratoVAIJUNTO.v2.address";
 
@@ -103,18 +100,8 @@ public class ImplantarRegistroOcorrencias {
             }
 
             // Carrega a carteira administrativa.
-            String senha = System.getenv("WALLET_PASSWORD");
-
-            if (senha == null || senha.isBlank()) {
-                throw new IllegalStateException(
-                        "Variavel WALLET_PASSWORD nao configurada."
-                );
-            }
-
-            Credentials carteira = WalletUtils.loadCredentials(
-                    senha,
-                    CAMINHO_CARTEIRA
-            );
+            Credentials carteira =
+                    GerenciadorCarteiraAdministrativa.carregar();
 
             // Configura o gas.
             BigInteger precoGas = web3j.ethGasPrice()

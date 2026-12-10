@@ -3,13 +3,21 @@
     "Gun": {
       "usuario": "Gun",
       "senha": "1234",
-      "cpf": "06543455560",
+      "cpf": "91264343550",
       "empresa": "EMP_A",
       "veiculo": null,
-      "corridas": {},
-      "idIdentidade": "e1a76d85-26b5-4788-989c-de43105777e1",
-      "enderecoCarteira": "0x66c9b561e6b8c136b1a1a19fefac29c68b1a3657",
-      "caminhoCarteira": "/workspaces/VAIJUNTO3/wallets/usuarios/UTC--2026-12-08T15-32-50.83856732Z--66c9b561e6b8c136b1a1a19fefac29c68b1a3657.json"
+      "corridas": {
+        "EMP_B:CAR001": "CANCELADA_POR_PASSAGEIRO"
+      },
+      "reservasFinanceirasDiretas": {
+        "EMP_B:CAR001": "06c9bbb0-bc87-4c63-a668-d13c9620074f"
+      },
+      "cancelamentosFinanceirosDiretos": [
+        "EMP_B:CAR001"
+      ],
+      "idIdentidade": "308483a7-39a9-460d-8d9a-9cb7bbead6d4",
+      "enderecoCarteira": "0xa4df989222e25d8f73a95ed64395c9fa020b73ac",
+      "caminhoCarteira": "/workspaces/VAIJUNTO3/wallets/usuarios/UTC--2026-12-10T06-43-42.738420271Z--a4df989222e25d8f73a95ed64395c9fa020b73ac.json"
     }
   },
   "corridas": {},

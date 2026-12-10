@@ -19,4 +19,6 @@ public class okays {
     public static final String CONCLUIDA_PAGAMENTO_PENDENTE = "CORRIDA CONCLUIDA, MAS EXISTEM PAGAMENTOS PENDENTES";
     public static final String AVALIACAO_REGISTRADA = "AVALIACAO REGISTRADA";
     public static final String CONTESTACAO_REGISTRADA = "CONTESTACAO REGISTRADA";
+    public static final String REGISTRO_PUBLICADO = "REGISTRO PUBLICADO";
+
 }

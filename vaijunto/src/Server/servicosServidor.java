@@ -649,7 +649,7 @@ public class servicosServidor {
                     // Converte o horário local para timestamp Unix.
                     long horarioPartida = nova.getHorario()
                             .paraLocalDateTime()
-                            .atZone(java.time.ZoneId.systemDefault())
+                            .atZone(ZoneId.of("America/Sao_Paulo"))
                             .toEpochSecond();
     
                     // Compara os dados locais com os dados da blockchain.
@@ -737,7 +737,7 @@ public class servicosServidor {
     
         long horarioPartida = local.getHorario()
                 .paraLocalDateTime()
-                .atZone(java.time.ZoneId.systemDefault())
+                .atZone(ZoneId.of("America/Sao_Paulo"))
                 .toEpochSecond();
     
         boolean dadosCoincidem =
@@ -1044,11 +1044,15 @@ public class servicosServidor {
             if (!c.confirmarCarona(idTransacao)) {
                 return "ERRO|" + erros.FALHA_AO_CONFIRMAR;
             }
+
+            // Verifica se o passageiro já participou desta corrida.
+            boolean jaEstavaNoHistorico =
+                    c.getParticipantesHistoricos().contains(idPassageiro);
     
             boolean participanteAdicionado =
                     c.adicionarParticipanteHistorico(idPassageiro);
     
-            if (!participanteAdicionado) {
+            if (!jaEstavaNoHistorico && !participanteAdicionado) {
     
                 boolean restaurou =
                         c.reverterConfirmacao(
@@ -1076,7 +1080,12 @@ public class servicosServidor {
                         );
     
                 if (restaurou) {
-                    c.removerParticipanteHistorico(idPassageiro);
+                    
+                    // Remove somente se foi adicionado nesta confirmação.
+                    if (participanteAdicionado) {
+                        c.removerParticipanteHistorico(idPassageiro);
+                    }    
+
                 } else {
                     System.err.println(
                             "ERRO CRITICO: falha ao reverter "
@@ -1348,6 +1357,13 @@ public class servicosServidor {
         int[] reservaOriginal = c.getCarona().get(idPassageiro);
     
         if (reservaOriginal == null) {
+            // Permite repetir um cancelamento já confirmado.
+            if ("CONFIRMADA".equals(
+                    c.obterEstadoRemocaoBlockchain(idPassageiro))) {
+
+                return "OK|" + okays.CORRIDA_CANCELADA;
+            }
+
             return "ERRO|" + erros.CORRIDA_NAO_RESERVADA;
         }
     
@@ -2797,5 +2813,74 @@ public class servicosServidor {
                 idUsuarioRelacionado,
                 descricao
         );
+    }
+
+    // Consulta os créditos do usuário.
+    public static String consultarSaldo(String usuario) {
+    
+        cliente c = obterClienteLocal(usuario);
+    
+        if (c == null) {
+            return "ERRO|" + erros.ENTRADA_INVALIDA;
+        }
+    
+        try (ServicoBlockchain blockchain =
+                new ServicoBlockchain()) {
+    
+            var saldo = blockchain.consultarSaldo(c);
+    
+            return "OK|SALDO_CONSULTADO|"
+                    + saldo.component1() + ";"
+                    + saldo.component2() + ";"
+                    + saldo.component3();
+    
+        } catch (Exception e) {
+    
+            System.err.println(
+                    "Falha ao consultar saldo: " + e.getMessage()
+            );
+    
+            return "ERRO|" + erros.FALHA_INTERNA;
+        }
+    }
+    
+    // Simula a aquisição de créditos pelo usuário.
+    public static String adicionarCreditos(
+            String usuario, String quantidade) {
+    
+        cliente c = obterClienteLocal(usuario);
+    
+        if (c == null) {
+            return "ERRO|" + erros.ENTRADA_INVALIDA;
+        }
+    
+        BigInteger valor;
+    
+        try {
+            valor = new BigInteger(quantidade);
+    
+            if (valor.signum() <= 0) {
+                return "ERRO|" + erros.ENTRADA_INVALIDA;
+            }
+    
+        } catch (NumberFormatException e) {
+            return "ERRO|" + erros.ENTRADA_INVALIDA;
+        }
+    
+        try (ServicoBlockchain blockchain =
+                new ServicoBlockchain()) {
+    
+            blockchain.emitirCreditos(c, valor);
+    
+            return "OK|CREDITOS_ADICIONADOS";
+    
+        } catch (Exception e) {
+    
+            System.err.println(
+                    "Falha ao adicionar créditos: " + e.getMessage()
+            );
+    
+            return "ERRO|" + erros.FALHA_INTERNA;
+        }
     }
 }

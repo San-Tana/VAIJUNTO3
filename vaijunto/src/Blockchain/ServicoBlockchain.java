@@ -78,9 +78,6 @@ public class ServicoBlockchain implements AutoCloseable {
         }
     }
 
-    private static final String CAMINHO_CARTEIRA =
-            "wallets/UTC--2026-12-07T21-19-04.607019661Z--1447cdec74a1a3699741148ecfc78c229aab6cec.json";
-
     private static final String CAMINHO_CONTRATO =
         "contracts/ContratoVAIJUNTO.v2.address";
 
@@ -116,21 +113,14 @@ public class ServicoBlockchain implements AutoCloseable {
             );
         }
 
-        // 3. Carrega a senha da carteira administrativa.
-        String senha = System.getenv("WALLET_PASSWORD");
-
-        if (senha == null || senha.isBlank()) {
+        // 3. Carrega a carteira administrativa já preparada.
+        try {
+            this.carteira =
+                    GerenciadorCarteiraAdministrativa.carregar();
+        } catch (Exception e) {
             web3j.shutdown();
-            throw new IllegalStateException(
-                    "Variavel WALLET_PASSWORD nao configurada."
-            );
+            throw e;
         }
-
-        // 4. Carrega a carteira administrativa.
-        this.carteira = WalletUtils.loadCredentials(
-                senha,
-                CAMINHO_CARTEIRA
-        );
 
         // 5. Lê o endereço do contrato.
         Path arquivoContrato = Path.of(CAMINHO_CONTRATO);

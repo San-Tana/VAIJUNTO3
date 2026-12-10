@@ -1,0 +1,119 @@
+{
+  "registros": {
+    "Tai": {
+      "usuario": "Tai",
+      "senha": "1234",
+      "cpf": "90",
+      "empresa": "EMP_B",
+      "veiculo": {
+        "CNH": "91",
+        "tipo": "moto",
+        "modelo": "honda",
+        "placa": "92"
+      },
+      "corridas": {
+        "CAR001": "PUBLICADA"
+      },
+      "reservasFinanceirasDiretas": null,
+      "cancelamentosFinanceirosDiretos": null,
+      "idIdentidade": "d3bef986-42ea-4853-882d-e9d796dc11f7",
+      "enderecoCarteira": "0x2a7a0a5676a9673c5ebb7d58f71d415546ecffb5",
+      "caminhoCarteira": "/workspaces/VAIJUNTO3/wallets/usuarios/UTC--2026-12-10T06-51-47.866711342Z--2a7a0a5676a9673c5ebb7d58f71d415546ecffb5.json"
+    }
+  },
+  "corridas": {
+    "CAR001": {
+      "status": "PUBLICADA",
+      "ID": "CAR001",
+      "motorista": "Tai",
+      "origem": "Feira",
+      "destino": "Salvador",
+      "horario": {
+        "dia": 12,
+        "mes": 12,
+        "ano": 2026,
+        "horario": "09:30"
+      },
+      "bancos": 1,
+      "preco": 20,
+      "paradas": [
+        "Feira",
+        "Salvador"
+      ],
+      "vagasPorTrecho": [
+        1
+      ],
+      "caronas": {},
+      "participantesHistoricos": [
+        "EMP_B:Tai",
+        "EMP_A:Gun"
+      ],
+      "reservasPendentes": {
+        "3ab9e4b0-bd17-4113-a3f7-1fa1da8e187c": {
+          "idPassageiro": "EMP_A:Gun",
+          "origem": "Feira",
+          "destino": "Salvador",
+          "vetor": [
+            1
+          ],
+          "estado": "ABORTADA",
+          "estadoBlockchain": "PENDENTE",
+          "hashTransacaoBlockchain": null,
+          "estadoConclusaoFinanceira": "NAO_INICIADA",
+          "hashConclusaoFinanceira": null
+        },
+        "71c5a22c-a480-4e09-a702-e15e2370c9e0": {
+          "idPassageiro": "EMP_A:Gun",
+          "origem": "Feira",
+          "destino": "Salvador",
+          "vetor": [
+            1
+          ],
+          "estado": "CANCELADA",
+          "estadoBlockchain": "CONFIRMADA",
+          "hashTransacaoBlockchain": "0xd29b45ef04789eb7e7123d4f9e0f77b59ac28b239343cef02957c5b084dfb106",
+          "estadoConclusaoFinanceira": "NAO_INICIADA",
+          "hashConclusaoFinanceira": null
+        },
+        "12643589-ef6b-4566-8f38-9decf4f1c9db": {
+          "idPassageiro": "EMP_A:Gun",
+          "origem": "Feira",
+          "destino": "Salvador",
+          "vetor": [
+            1
+          ],
+          "estado": "CANCELADA",
+          "estadoBlockchain": "CONFIRMADA",
+          "hashTransacaoBlockchain": "0xcbacda08386055f8c77f991b03be50c254c725c90671aa80555e2f3a4da93b0a",
+          "estadoConclusaoFinanceira": "NAO_INICIADA",
+          "hashConclusaoFinanceira": null
+        },
+        "06c9bbb0-bc87-4c63-a668-d13c9620074f": {
+          "idPassageiro": "EMP_A:Gun",
+          "origem": "Feira",
+          "destino": "Salvador",
+          "vetor": [
+            1
+          ],
+          "estado": "CANCELADA",
+          "estadoBlockchain": "CONFIRMADA",
+          "hashTransacaoBlockchain": "0x0c96d244a60c695f8a19c6ad9fc3024c9c7f639c4efb6ce9263254e3b064d722",
+          "estadoConclusaoFinanceira": "NAO_INICIADA",
+          "hashConclusaoFinanceira": null
+        }
+      },
+      "statusBlockchain": "CONFIRMADA",
+      "hashTransacao": null,
+      "estadosRemocaoBlockchain": {
+        "EMP_A:Gun": "CONFIRMADA"
+      },
+      "hashesRemocaoBlockchain": {
+        "EMP_A:Gun": "0xabec542d439b85992962a0a6d1eabf16ca18df4a7b94ad6e5f8bc27f2d70cf75"
+      },
+      "estadosReativacaoBlockchain": {},
+      "hashesReativacaoBlockchain": {}
+    }
+  },
+  "reservasCompostas": {},
+  "IDcounter": 2
+}

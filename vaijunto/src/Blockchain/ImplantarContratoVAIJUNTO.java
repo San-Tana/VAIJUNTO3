@@ -6,9 +6,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 
 import org.web3j.crypto.Credentials;
-import org.web3j.crypto.WalletUtils;
 import org.web3j.protocol.Web3j;
-import org.web3j.protocol.http.HttpService; 
+import org.web3j.protocol.http.HttpService;
 import org.web3j.protocol.core.methods.response.TransactionReceipt;
 import org.web3j.tx.gas.StaticGasProvider;
 import org.web3j.protocol.core.DefaultBlockParameterName;
@@ -16,17 +15,14 @@ import org.web3j.protocol.core.methods.response.EthGetCode;
 
 public class ImplantarContratoVAIJUNTO {
 
-    private static final String CAMINHO_CARTEIRA =
-            "wallets/UTC--2026-12-07T21-19-04.607019661Z--1447cdec74a1a3699741148ecfc78c229aab6cec.json";
-
     private static final String CAMINHO_ENDERECO =
-        "contracts/ContratoVAIJUNTO.v2.address";
+            "contracts/ContratoVAIJUNTO.v2.address";
 
     private static final BigInteger CHAIN_ID =
             BigInteger.valueOf(2026);
 
     private static final BigInteger LIMITE_GAS =
-            BigInteger.valueOf(3_000_000);
+            BigInteger.valueOf(7_000_000);
 
     public static void main(String[] args) {
 
@@ -37,7 +33,7 @@ public class ImplantarContratoVAIJUNTO {
 
             // 1. Conecta ao nó Besu.
             web3j = Web3j.build(
-                new HttpService(obterEnderecoNodo()));
+                    new HttpService(obterEnderecoNodo()));
 
             // 2. Verifica a rede.
             BigInteger chainId = web3j.ethChainId()
@@ -92,38 +88,27 @@ public class ImplantarContratoVAIJUNTO {
                 );
             }
 
-            // 3. Obtém a senha da carteira pelo ambiente.
-            String senha = System.getenv("WALLET_PASSWORD");
-
-            if (senha == null || senha.isBlank()) {
-                throw new IllegalStateException(
-                        "Variavel WALLET_PASSWORD nao configurada."
-                );
-            }
-
-            // 4. Carrega a carteira da aplicação.
-            Credentials carteira = WalletUtils.loadCredentials(
-                    senha,
-                    CAMINHO_CARTEIRA
-            );
+            // 3. Carrega a carteira administrativa.
+            Credentials carteira =
+                    GerenciadorCarteiraAdministrativa.carregar();
 
             System.out.println(
                     "Carteira: " + carteira.getAddress()
             );
 
-            // 5. Consulta o saldo da carteira administrativa.
+            // 4. Consulta o saldo da carteira administrativa.
             BigInteger saldo = web3j.ethGetBalance(
                     carteira.getAddress(),
                     DefaultBlockParameterName.LATEST
             ).send().getBalance();
-            
+
             System.out.println(
                     "Saldo da carteira: "
                     + saldo
                     + " wei"
             );
 
-            // 6. Consulta o preço de gas atual.
+            // 5. Consulta o preço de gas atual.
             BigInteger precoGas = web3j.ethGasPrice()
                     .send()
                     .getGasPrice();
@@ -134,7 +119,7 @@ public class ImplantarContratoVAIJUNTO {
                             LIMITE_GAS
                     );
 
-            // 7. Implanta o contrato.
+            // 6. Implanta o contrato.
             System.out.println("Implantando contrato...");
 
             ContratoVAIJUNTO contrato =
@@ -144,7 +129,7 @@ public class ImplantarContratoVAIJUNTO {
                             provedorGas
                     ).send();
 
-            // 8. Recupera o recibo da transação.
+            // 7. Recupera o recibo da transação.
             TransactionReceipt recibo =
                     contrato.getTransactionReceipt()
                             .orElseThrow(() ->
@@ -159,10 +144,10 @@ public class ImplantarContratoVAIJUNTO {
                 );
             }
 
-            // 9. Recupera o endereço do contrato.
+            // 8. Recupera o endereço do contrato.
             String enderecoContrato =
                     contrato.getContractAddress();
-            
+
             // Confirma se o contrato realmente existe na blockchain.
             EthGetCode resposta = web3j.ethGetCode(
                     enderecoContrato,
@@ -180,7 +165,7 @@ public class ImplantarContratoVAIJUNTO {
                 );
             }
 
-            // 10. Salva o endereço para uso pela aplicação.
+            // 9. Salva o endereço para uso pela aplicação.
             Files.writeString(
                     Path.of(CAMINHO_ENDERECO),
                     enderecoContrato
@@ -211,7 +196,7 @@ public class ImplantarContratoVAIJUNTO {
             );
 
             throw new RuntimeException(
-            "Falha ao implantar o contrato VAIJUNTO.", e);
+                    "Falha ao implantar o contrato VAIJUNTO.", e);
 
         } finally {
 
@@ -222,12 +207,13 @@ public class ImplantarContratoVAIJUNTO {
     }
 
     private static String obterEnderecoNodo() {
+
         String endereco = System.getenv("BESU_RPC_URL");
 
         if (endereco == null || endereco.isBlank()) {
-                throw new IllegalStateException(
-                        "Variavel BESU_RPC_URL nao configurada."
-                );
+            throw new IllegalStateException(
+                    "Variavel BESU_RPC_URL nao configurada."
+            );
         }
 
         return endereco;

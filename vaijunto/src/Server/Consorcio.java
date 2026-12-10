@@ -1301,7 +1301,7 @@ public final class Consorcio {
                     disponivel,
                     c.getPreco(),
                     c.getHorario().toString(),
-                    c.getmotorista(),
+                    identificadorGlobal.gerar(empresa, c.getmotorista()),
                     vagasDisponiveis(c, origem, destino)));
         }
 
@@ -1579,7 +1579,7 @@ public final class Consorcio {
 
         HttpRequest requisicao = HttpRequest.newBuilder(
                 base.resolve(endpoint))
-            .timeout(Duration.ofSeconds(5))
+            .timeout(Duration.ofSeconds(60))
             .header("Content-Type", "application/json; charset=utf-8")
             .POST(HttpRequest.BodyPublishers.ofString(
                 json, StandardCharsets.UTF_8))
@@ -1615,7 +1615,7 @@ public final class Consorcio {
 
         HttpRequest requisicao = HttpRequest.newBuilder(
                 base.resolve(endpoint))
-            .timeout(Duration.ofSeconds(5))
+            .timeout(Duration.ofSeconds(60))
             .header("Content-Type", "application/json; charset=utf-8")
             .POST(HttpRequest.BodyPublishers.ofString(
                 json, StandardCharsets.UTF_8))
@@ -2167,10 +2167,13 @@ public final class Consorcio {
             }
         
             if ("PREPARADA".equals(estado)
-                    || "FINANCEIRO_DESCONHECIDO".equals(estado)
-                    || "FINANCEIRO_CONFIRMADO".equals(estado)
-                    || "COMMIT_PENDENTE".equals(estado)
-                    || "ABORT_PENDENTE".equals(estado)) {
+                || "FINANCEIRO_DESCONHECIDO".equals(estado)
+                || "FINANCEIRO_CONFIRMADO".equals(estado)
+                || "COMMIT_PENDENTE".equals(estado)
+                || "ABORT_PENDENTE".equals(estado)
+                || "HISTORICO_PENDENTE".equals(estado)
+                || "CANCELAMENTO_PENDENTE".equals(estado)
+                || "CANCELAMENTO_FINANCEIRO_CONFIRMADO".equals(estado)) {
         
                 return "ERRO|" + erros.TRANSACAO_PENDENTE
                         + "|" + reservaExistente.transacaoId();
@@ -2708,39 +2711,41 @@ public final class Consorcio {
         // =====================================================
         // FINALIZAÇÃO
         // =====================================================
-    
+
+        // Persiste a confirmação das etapas antes de atualizar o histórico.
         reserva = new ReservaComposta(
                 idComposta,
                 transacaoId,
                 passageiro,
                 new ArrayList<>(preparadas),
                 new ArrayList<>(etapasConfirmadas),
-                "CONFIRMADA",
+                "HISTORICO_PENDENTE",
                 hashTransacao
         );
-    
+
         if (!persistirEstadoReserva(reserva)) {
-    
+
             System.err.println(
-                    "Reserva confirmada, mas não foi possível "
-                    + "persistir seu estado final."
+                    "Não foi possível persistir o estado do histórico: "
+                    + transacaoId
             );
-    
-            return "ERRO|" + erros.TRANSACAO_PENDENTE + "|" + transacaoId;
+
+            return "ERRO|" + erros.TRANSACAO_PENDENTE
+                    + "|" + transacaoId;
         }
-    
-        // Atualiza o histórico do passageiro.
-        if (!servicosServidor.registrarHistoricoComposto(
-                passageiro, idsCorridas)) {
-    
-            System.err.println(
-                    "Reserva confirmada, mas houve falha "
-                    + "ao atualizar o histórico: " + idComposta
-            );
-    
+
+        // Reaproveita o mecanismo existente de atualização do histórico.
+        reconciliarHistorico(reserva);
+
+        ReservaComposta resultadoFinal =
+                reservasCompostas.get(idComposta);
+
+        if (resultadoFinal == null
+                || !"CONFIRMADA".equals(resultadoFinal.estado())) {
+
             return "ERRO|" + erros.HISTORICO_NAO_SALVO;
         }
-    
+
         return "OK|" + okays.CORRIDA_RESERVADA + "|" + idComposta;
     }
 
@@ -2906,6 +2911,10 @@ public final class Consorcio {
             System.err.println(
                     "Erro no cancelamento direto: " + e.getMessage()
             );
+
+            System.err.println("ID recebido: " + idGlobal);
+
+            e.printStackTrace();
 
             return "ERRO|" + erros.FALHA_NA_RESERVA;
 
@@ -3080,6 +3089,21 @@ public final class Consorcio {
     
                     if (estado ==
                             ServicoBlockchain.EstadoConsultaTransacao.REJEITADA) {
+
+                            // A rejeição foi confirmada pela blockchain.
+                            // Permite uma nova tentativa de cancelamento.
+                            ReservaComposta restaurada =
+                                    atualizarEstadoCancelamento(
+                                            reserva,
+                                            "CONFIRMADA",
+                                            reserva.etapasCanceladas(),
+                                            null
+                                    );
+                        
+                            if (!persistirEstadoReserva(restaurada)) {
+                                return "ERRO|" + erros.FALHA_AO_SALVAR;
+                            }
+                                
                         return "ERRO|" + erros.FALHA_NA_RESERVA;
                     }
     
@@ -3150,6 +3174,21 @@ public final class Consorcio {
     
                 if (estado ==
                         ServicoBlockchain.EstadoConsultaTransacao.REJEITADA) {
+                    
+                    // A rejeição foi confirmada pela blockchain.
+                    // Permite uma nova tentativa de cancelamento.
+                    ReservaComposta restaurada =
+                            atualizarEstadoCancelamento(
+                                    reserva,
+                                    "CONFIRMADA",
+                                    reserva.etapasCanceladas(),
+                                    null
+                            );
+                
+                    if (!persistirEstadoReserva(restaurada)) {
+                        return "ERRO|" + erros.FALHA_AO_SALVAR;
+                    }
+
                     return "ERRO|" + erros.FALHA_NA_RESERVA;
                 }
     
@@ -4238,7 +4277,7 @@ public final class Consorcio {
                                 true,
                                 c.getPreco(),
                                 c.getHorario().toString(),
-                                c.getmotorista(),
+                                identificadorGlobal.gerar(empresa, c.getmotorista()),
                                 vagasDisponiveis(c, origem, destino)));
                     }
                 }

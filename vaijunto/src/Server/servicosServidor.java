@@ -4,19 +4,24 @@ import java.util.List;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Map;
+import java.util.HashMap;
 
 import org.web3j.protocol.core.methods.response.TransactionReceipt;
 
-import java.util.HashMap;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 import java.math.BigInteger;
+import java.nio.file.Path;
 import java.time.DateTimeException;
 import java.time.ZoneId;
+
 
 import vaijunto.src.Blockchain.GerenciadorCarteiras;
 import vaijunto.src.Blockchain.ServicoBlockchain;
 import vaijunto.src.Blockchain.ServicoBlockchain.ResultadoTransacaoDesconhecidoException;
 import vaijunto.src.model.*;
+import vaijunto.src.Blockchain.ServicoRegistroOcorrencias;
 
 public class servicosServidor {
     
@@ -28,6 +33,7 @@ public class servicosServidor {
     private static String empresa;
     private static Consorcio consorcio;
 
+    private static final Map<String, String> sessoes = new ConcurrentHashMap<>();
     private static Map<String, cliente> registros = new HashMap<String, cliente>();
     private static Map<String, corrida> corridas = new HashMap<String, corrida>();
     private static Map<String, Consorcio.ReservaComposta> reservasCompostas = new HashMap<>();
@@ -43,6 +49,17 @@ public class servicosServidor {
         }
 
         empresa = nomeEmpresa;
+
+        System.out.println("Empresa configurada: " + empresa);
+        System.out.println(
+            "Diretório de execução: "
+            + Path.of("").toAbsolutePath().normalize()
+        );
+        System.out.println(
+            "Arquivo JSON esperado: "
+            + Path.of("dados", empresa + ".json")
+                .toAbsolutePath().normalize()
+        );
 
         try {
             PersistenciaJson.Snapshot snapshot = PersistenciaJson.carregar(empresa);
@@ -167,6 +184,25 @@ public class servicosServidor {
     public synchronized static corrida obterCorridaLocal(String id) {
         return corridas.get(id);
     }
+
+    private static String criarSessao(String usuario) {
+        String token = UUID.randomUUID().toString();
+        sessoes.put(usuario, token);
+        return token;
+    }
+    
+    public static boolean validarSessao(
+            String usuario,
+            String token
+    ) {
+        if (usuario == null || token == null) {
+            return false;
+        }
+    
+        String tokenAtual = sessoes.get(usuario);
+    
+        return tokenAtual != null && tokenAtual.equals(token);
+    }
     
     // Faz o login do cliente, verificando se o usuário não está logado, se a senha está correta e se o usuário existe no sistema
     // login[0] = usuario
@@ -192,7 +228,7 @@ public class servicosServidor {
 
         System.out.println("Login realizado: " + usuario.getUsuario());
 
-        return "OK|" + okays.USUARIO_LOGADO + "|" + login[0];
+        return "OK|" + okays.USUARIO_LOGADO + "|" + login[0] + ";" + criarSessao(login[0]);
     }
 
 
@@ -334,7 +370,7 @@ public class servicosServidor {
                 + " | Carteira: " + novo.getEnderecoCarteira()
         );
 
-        return "OK|" + okays.USUARIO_REGISTRADO + "|" + registro[0];
+        return "OK|" + okays.USUARIO_REGISTRADO + "|" + registro[0] + ";" + criarSessao(registro[0]);
     }
 
     // Checa se o nome escolhido para registro não está em uso por outro usuário, para evitar duplicidade de nomes
@@ -2567,5 +2603,199 @@ public class servicosServidor {
                 pessoa.addCorrida(idCorridaGlobal, statusAnterior);
             }
         }
+    }
+
+    // =====================================================
+    // AVALIAÇÕES
+    // =====================================================
+
+    public static boolean registrarAvaliacao(
+            String usuario,
+            String idGlobalCorrida,
+            String idGlobalAvaliado,
+            int nota,
+            String comentario
+    ) throws Exception {
+
+        cliente avaliador = obterClienteLocal(usuario);
+
+        if (avaliador == null) {
+            return false;
+        }
+
+        try (ServicoBlockchain blockchain = criarBlockchain()) {
+            blockchain.registrarAvaliacao(
+                    avaliador,
+                    idGlobalCorrida,
+                    idGlobalAvaliado,
+                    nota,
+                    comentario
+            );
+        }
+
+        return true;
+    }
+
+    public static boolean contestarAvaliacao(
+            String usuario,
+            String idGlobalCorrida,
+            String idGlobalAvaliador,
+            String motivo
+    ) throws Exception {
+
+        cliente avaliado = obterClienteLocal(usuario);
+
+        if (avaliado == null) {
+            return false;
+        }
+
+        try (ServicoBlockchain blockchain = criarBlockchain()) {
+
+            String enderecoAvaliador =
+                    blockchain.consultarEnderecoPorIdGlobal(
+                            idGlobalAvaliador
+                    );
+
+            blockchain.contestarAvaliacao(
+                    avaliado,
+                    idGlobalCorrida,
+                    enderecoAvaliador,
+                    motivo
+            );
+        }
+
+        return true;
+    }
+
+    public static ServicoBlockchain.DadosAvaliacao consultarAvaliacao(
+            String idGlobalCorrida,
+            String idGlobalAvaliador,
+            String idGlobalAvaliado
+    ) throws Exception {
+
+        try (ServicoBlockchain blockchain = criarBlockchain()) {
+
+            String enderecoAvaliador =
+                    blockchain.consultarEnderecoPorIdGlobal(
+                            idGlobalAvaliador
+                    );
+
+            String enderecoAvaliado =
+                    blockchain.consultarEnderecoPorIdGlobal(
+                            idGlobalAvaliado
+                    );
+
+            return blockchain.consultarAvaliacao(
+                    idGlobalCorrida,
+                    enderecoAvaliador,
+                    enderecoAvaliado
+            );
+        }
+    }
+
+    public static ServicoBlockchain.DadosContestacaoAvaliacao consultarContestacao(
+            String idGlobalCorrida,
+            String idGlobalAvaliador,
+            String idGlobalAvaliado
+    ) throws Exception {
+
+        try (ServicoBlockchain blockchain = criarBlockchain()) {
+
+            String enderecoAvaliador =
+                    blockchain.consultarEnderecoPorIdGlobal(
+                            idGlobalAvaliador
+                    );
+
+            String enderecoAvaliado =
+                    blockchain.consultarEnderecoPorIdGlobal(
+                            idGlobalAvaliado
+                    );
+
+            return blockchain.consultarContestacaoAvaliacao(
+                    idGlobalCorrida,
+                    enderecoAvaliador,
+                    enderecoAvaliado
+            );
+        }
+    }
+
+    public static ServicoBlockchain.DadosReputacao consultarReputacao(
+            String idGlobalUsuario
+    ) throws Exception {
+
+        try (ServicoBlockchain blockchain = criarBlockchain()) {
+
+            String enderecoUsuario =
+                    blockchain.consultarEnderecoPorIdGlobal(
+                            idGlobalUsuario
+                    );
+
+            return blockchain.consultarReputacao(enderecoUsuario);
+        }
+    }
+
+
+    // =====================================================
+    // DENÚNCIAS E AUSÊNCIAS ALEGADAS
+    // =====================================================
+
+    private static boolean registrarOcorrencia(
+            String usuario,
+            ServicoRegistroOcorrencias.Tipo tipo,
+            String idGlobalCorrida,
+            String idUsuarioRelacionado,
+            String descricao
+    ) throws Exception {
+
+        cliente autor = obterClienteLocal(usuario);
+
+        if (autor == null) {
+            return false;
+        }
+
+        try (ServicoRegistroOcorrencias servico =
+                new ServicoRegistroOcorrencias(autor)) {
+
+            servico.registrar(
+                    tipo,
+                    idGlobalCorrida,
+                    idUsuarioRelacionado,
+                    descricao
+            );
+        }
+
+        return true;
+    }
+
+    public static boolean registrarDenuncia(
+            String usuario,
+            String idGlobalCorrida,
+            String idUsuarioRelacionado,
+            String descricao
+    ) throws Exception {
+
+        return registrarOcorrencia(
+                usuario,
+                ServicoRegistroOcorrencias.Tipo.DENUNCIA,
+                idGlobalCorrida,
+                idUsuarioRelacionado,
+                descricao
+        );
+    }
+
+    public static boolean registrarAusencia(
+            String usuario,
+            String idGlobalCorrida,
+            String idUsuarioRelacionado,
+            String descricao
+    ) throws Exception {
+
+        return registrarOcorrencia(
+                usuario,
+                ServicoRegistroOcorrencias.Tipo.AUSENCIA_ALEGADA,
+                idGlobalCorrida,
+                idUsuarioRelacionado,
+                descricao
+        );
     }
 }

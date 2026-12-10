@@ -375,5 +375,7 @@ public class servicosClient {
             System.out.println("Reserva realizada com sucesso, mas houve falha ao salvar o histórico.");
         else if (mensagem.equals(erros.TRANSACAO_PENDENTE))
             System.out.println("A transação ainda está pendente de confirmação.");
+        else if (mensagem.equals(erros.SESSAO_INVALIDA))
+            System.out.println("Sessão inválida ou expirada. Faça login novamente.");
     }
 }

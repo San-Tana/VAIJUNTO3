@@ -5,6 +5,8 @@ import java.util.Collections;
 import java.util.Map;
 import java.util.UUID;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Set;
 
 public class cliente {
 
@@ -27,12 +29,20 @@ public class cliente {
     // Histórico local de corridas
     private Map<String, StatusHistorico> corridas;
 
+    // Identificadores das reservas financeiras de corridas diretas.
+    private Map<String, String> reservasFinanceirasDiretas;
+
+    // Corridas cujo cancelamento financeiro já foi confirmado.
+    private Set<String> cancelamentosFinanceirosDiretos;
+
     // Identidade permanente na blockchain
     private String idIdentidade;
 
     // Dados públicos e referência da carteira
     private String enderecoCarteira;
     private String caminhoCarteira;
+
+
 
     public cliente(
             String usuario,
@@ -118,6 +128,56 @@ public class cliente {
 
     public StatusHistorico getStatusCorrida(String ID) {
         return corridas.get(ID);
+    }
+
+    // Inicializa os campos caso o cliente tenha sido carregado
+    // de um JSON antigo que ainda não possuía essas informações.
+    private void garantirControleFinanceiroDireto() {
+
+        if (reservasFinanceirasDiretas == null) {
+            reservasFinanceirasDiretas = new HashMap<>();
+        }
+
+        if (cancelamentosFinanceirosDiretos == null) {
+            cancelamentosFinanceirosDiretos = new HashSet<>();
+        }
+    }
+
+    // Associa uma corrida direta ao seu identificador financeiro.
+    public void registrarReservaFinanceiraDireta(
+            String idCorrida,
+            String idReserva
+    ) {
+
+        garantirControleFinanceiroDireto();
+
+        reservasFinanceirasDiretas.put(idCorrida, idReserva);
+
+        // Uma nova reserva inicia um novo ciclo de cancelamento.
+        cancelamentosFinanceirosDiretos.remove(idCorrida);
+    }
+
+    public String obterReservaFinanceiraDireta(String idCorrida) {
+
+        garantirControleFinanceiroDireto();
+
+        return reservasFinanceirasDiretas.get(idCorrida);
+    }
+
+    public boolean cancelamentoFinanceiroDiretoConfirmado(
+            String idCorrida
+    ) {
+
+        garantirControleFinanceiroDireto();
+
+        return cancelamentosFinanceirosDiretos.contains(idCorrida);
+    }
+
+    public void marcarCancelamentoFinanceiroDireto(String idCorrida) {
+
+        garantirControleFinanceiroDireto();
+
+        cancelamentosFinanceirosDiretos.add(idCorrida);
     }
 
     public void atualizarStatusCorrida(

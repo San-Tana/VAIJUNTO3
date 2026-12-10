@@ -1,5 +1,5 @@
 #This file contains the ports used by the running instance of Besu. This file will be deleted after the node is shutdown.
-#Wed Dec 09 11:37:48 GMT 2026
+#Thu Dec 10 01:58:06 GMT 2026
 discovery=30303
 json-rpc=8545
 p2p=30303

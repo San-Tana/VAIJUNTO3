@@ -2045,6 +2045,12 @@ public final class Consorcio {
             return "ERRO|" + erros.TRANSACAO_PENDENTE
                     + "|" + transacaoId;
         }
+
+        // Guarda a associação entre a corrida e a reserva financeira.
+        clientePassageiro.registrarReservaFinanceiraDireta(
+                idGlobal,
+                transacaoId
+        );
     
         // =================================================
         // ETAPA 5: ATUALIZAR HISTÓRICO DO PASSAGEIRO
@@ -2739,63 +2745,176 @@ public final class Consorcio {
     }
 
     public String cancelarDireta(String usuario, String idGlobal) {
+
         if (vazio(usuario) || vazio(idGlobal)) {
             return "ERRO|" + erros.MENSAGEM_INVALIDA;
         }
 
         try {
+
             String proprietario =
-                identificadorGlobal.obterEmpresa(idGlobal);
+                    identificadorGlobal.obterEmpresa(idGlobal);
 
             String idLocal =
-                identificadorGlobal.obterIdLocal(idGlobal);
+                    identificadorGlobal.obterIdLocal(idGlobal);
 
             String passageiro =
-                identificadorGlobal.gerar(empresa, usuario);
+                    identificadorGlobal.gerar(empresa, usuario);
 
-            // A corrida pertence a este servidor.
-            if (empresa.equals(proprietario)) {
-                return servicosServidor.cancelarCorridaLocal(
-                    usuario, idLocal, idGlobal
+            // Recupera o cadastro local do passageiro.
+            cliente passageiroLocal =
+                    servicosServidor.obterClienteLocal(usuario);
+
+            if (passageiroLocal == null) {
+                return "ERRO|" + erros.FALHA_NA_RESERVA;
+            }
+
+            // Evita repetir um cancelamento já concluído.
+            if (passageiroLocal.getStatusCorrida(idGlobal)
+                    == cliente.StatusHistorico.CANCELADA_POR_PASSAGEIRO) {
+
+                return "OK|" + okays.CORRIDA_CANCELADA;
+            }
+
+            // Recupera o identificador da reserva financeira.
+            String transacaoId =
+                    passageiroLocal.obterReservaFinanceiraDireta(idGlobal);
+
+            if (vazio(transacaoId)) {
+                return "ERRO|" + erros.FALHA_NA_RESERVA;
+            }
+
+            // Verifica se o servidor responsável pela corrida está disponível
+            // antes de executar o cancelamento financeiro.
+            URI base = null;
+
+            if (!empresa.equals(proprietario)) {
+
+                base = enderecos.get(proprietario);
+
+                if (base == null) {
+                    return "ERRO|" + erros.SERVIDOR_INDISPONIVEL;
+                }
+            }
+
+            // =================================================
+            // ETAPA 1: CANCELAMENTO FINANCEIRO
+            // =================================================
+
+            if (!passageiroLocal
+                    .cancelamentoFinanceiroDiretoConfirmado(idGlobal)) {
+
+                try (ServicoBlockchain blockchain =
+                        new ServicoBlockchain()) {
+
+                    // Consulta o estado do único trecho da reserva direta.
+                    var trecho = blockchain.consultarTrechoFinanceiro(
+                            transacaoId,
+                            BigInteger.ZERO
+                    );
+
+                    // Estado 2 corresponde a REEMBOLSADO.
+                    boolean jaReembolsado =
+                            BigInteger.valueOf(2).equals(trecho.getValue4());
+
+                    if (!jaReembolsado) {
+
+                        // A transação é assinada pela carteira do passageiro.
+                        blockchain.cancelarReserva(
+                                passageiroLocal,
+                                transacaoId
+                        );
+                    }
+                }
+
+                // Guarda que o reembolso já foi confirmado.
+                passageiroLocal.marcarCancelamentoFinanceiroDireto(
+                        idGlobal
                 );
+
+                if (!servicosServidor.salvarDados()) {
+                    return "ERRO|" + erros.FALHA_AO_SALVAR;
+                }
             }
 
-            // A corrida pertence a outro servidor.
-            URI base = enderecos.get(proprietario);
+            // =================================================
+            // ETAPA 2: LIBERAR A VAGA
+            // =================================================
 
-            if (base == null) {
-                return "ERRO|" + erros.SERVIDOR_INDISPONIVEL;
-            }
+            String resultado;
 
-            SolicitacaoCancelamento solicitacao =
-                new SolicitacaoCancelamento(passageiro, idGlobal);
+            if (empresa.equals(proprietario)) {
 
-            String resultado = enviarSolicitacao(
-                base, "/api/cancelar", solicitacao);
+                // A corrida pertence a este servidor.
+                resultado = servicosServidor.cancelarCorridaLocal(
+                        usuario,
+                        idLocal,
+                        idGlobal
+                );
 
-            if (resultado != null && resultado.startsWith("OK|")) {
-                boolean salvouHistorico =
-                        servicosServidor.atualizarHistoricoLocal(
-                            usuario,
-                            idGlobal,
-                            cliente.StatusHistorico.CANCELADA_POR_PASSAGEIRO
+            } else {
+
+                // A corrida pertence a outro servidor.
+                SolicitacaoCancelamento solicitacao =
+                        new SolicitacaoCancelamento(
+                                passageiro,
+                                idGlobal
                         );
 
-                if (!salvouHistorico) {
-                    return "ERRO|" + erros.HISTORICO_NAO_SALVO;
+                resultado = enviarSolicitacao(
+                        base,
+                        "/api/cancelar",
+                        solicitacao
+                );
+
+                // Atualiza o histórico no servidor do passageiro.
+                if (resultado != null && resultado.startsWith("OK|")) {
+
+                    boolean salvouHistorico =
+                            servicosServidor.atualizarHistoricoLocal(
+                                    usuario,
+                                    idGlobal,
+                                    cliente.StatusHistorico.CANCELADA_POR_PASSAGEIRO
+                            );
+
+                    if (!salvouHistorico) {
+                        return "ERRO|" + erros.HISTORICO_NAO_SALVO;
+                    }
                 }
             }
 
             return resultado;
 
+        } catch (
+                ServicoBlockchain.ResultadoTransacaoDesconhecidoException e
+        ) {
+
+            System.err.println(
+                    "Resultado desconhecido no cancelamento financeiro: "
+                    + e.getHashTransacao()
+            );
+
+            return "ERRO|" + erros.TRANSACAO_PENDENTE;
+
         } catch (InterruptedException e) {
+
             Thread.currentThread().interrupt();
             return "ERRO|" + erros.BUSCA_INTERROMPIDA;
 
         } catch (IOException | RuntimeException e) {
+
             System.err.println(
-                "Erro no cancelamento direto: " + e.getMessage()
+                    "Erro no cancelamento direto: " + e.getMessage()
             );
+
+            return "ERRO|" + erros.FALHA_NA_RESERVA;
+
+        } catch (Exception e) {
+
+            System.err.println(
+                    "Falha no cancelamento financeiro: " + e.getMessage()
+            );
+
             return "ERRO|" + erros.FALHA_NA_RESERVA;
         }
     }

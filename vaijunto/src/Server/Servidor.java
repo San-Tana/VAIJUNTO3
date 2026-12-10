@@ -8,8 +8,6 @@ import java.util.concurrent.*;
 import vaijunto.src.model.erros;
 import vaijunto.src.model.identificadorGlobal;
 import vaijunto.src.model.okays;
-import vaijunto.src.model.cliente;
-import vaijunto.src.Blockchain.ServicoBlockchain;
 
 public class Servidor {
 
@@ -100,10 +98,43 @@ public class Servidor {
             }
             
             String comando = operacao[0];
-            String usuario = operacao[1];
+            String usuario;
+
+            if (comando.equals("LOGIN")
+                    || comando.equals("REGISTRO")
+                    || comando.equals("CONSULTAR")) {
+            
+                usuario = operacao[1];
+            
+            } else {
+            
+                // Os demais comandos precisam receber usuario;token.
+                String[] dadosSessao = operacao[1].split(";", 2);
+            
+                if (dadosSessao.length != 2
+                        || !servicosServidor.validarSessao(
+                                dadosSessao[0],
+                                dadosSessao[1]
+                        )) {
+            
+                    saida.println("ERRO|" + erros.SESSAO_INVALIDA);
+                    return;
+                }
+            
+                usuario = dadosSessao[0];
+            }
 
             switch (comando) {
                 case "LOGIN":
+                    String respostaLogin = servicosServidor.login(usuario);
+
+                    System.out.println(
+                        "[DEBUG SERVIDOR] Token incluído: " +
+                        (respostaLogin.startsWith("OK|") &&
+                        respostaLogin.substring(respostaLogin.lastIndexOf('|') + 1)
+                            .contains(";"))
+                    );
+                
                     saida.println(servicosServidor.login(usuario));
                     break;
 
@@ -234,236 +265,259 @@ public class Servidor {
                 
                     break;
 
+                
                 case "AVALIAR":
                     if (operacao.length < 3) {
                         saida.println("ERRO|" + erros.MENSAGEM_INVALIDA);
                         break;
                     }
-                
+
                     String[] dadosAvaliacao = operacao[2].split(";", 4);
-                
+
                     if (dadosAvaliacao.length != 4) {
                         saida.println("ERRO|" + erros.MENSAGEM_INVALIDA);
                         break;
                     }
-                
+
                     try {
-                        cliente avaliador =
-                            servicosServidor.obterClienteLocal(usuario);
-                
-                        if (avaliador == null) {
-                            saida.println("ERRO|" + erros.MENSAGEM_INVALIDA);
-                            break;
-                        }
-                
                         String idGlobalCorrida = dadosAvaliacao[0];
                         String idGlobalAvaliado = dadosAvaliacao[1];
                         int nota = Integer.parseInt(dadosAvaliacao[2]);
                         String comentario = dadosAvaliacao[3];
-                
-                        try (ServicoBlockchain blockchain =
-                                servicosServidor.criarBlockchain()) {
-                
-                            blockchain.registrarAvaliacao(
-                                avaliador,
-                                idGlobalCorrida,
-                                idGlobalAvaliado,
-                                nota,
-                                comentario
-                            );
+
+                        boolean registrada =
+                                servicosServidor.registrarAvaliacao(
+                                        usuario,
+                                        idGlobalCorrida,
+                                        idGlobalAvaliado,
+                                        nota,
+                                        comentario
+                                );
+
+                        if (!registrada) {
+                            saida.println("ERRO|" + erros.MENSAGEM_INVALIDA);
+                            break;
                         }
-                
+
                         saida.println("OK|" + okays.AVALIACAO_REGISTRADA);
-                
+
                     } catch (Exception e) {
                         e.printStackTrace();
                         saida.println("ERRO|" + erros.FALHA_INTERNA);
                     }
-                
+
                     break;
+
 
                 case "CONTESTAR_AVALIACAO":
                     if (operacao.length < 3) {
                         saida.println("ERRO|" + erros.MENSAGEM_INVALIDA);
                         break;
                     }
-                
+
                     String[] dadosContestacao = operacao[2].split(";", 3);
-                
+
                     if (dadosContestacao.length != 3) {
                         saida.println("ERRO|" + erros.MENSAGEM_INVALIDA);
                         break;
                     }
-                
+
                     try {
-                        cliente avaliado =
-                            servicosServidor.obterClienteLocal(usuario);
-                
-                        if (avaliado == null) {
-                            saida.println("ERRO|" + erros.MENSAGEM_INVALIDA);
-                            break;
-                        }
-                
                         String idGlobalCorrida = dadosContestacao[0];
                         String idGlobalAvaliador = dadosContestacao[1];
                         String motivo = dadosContestacao[2];
-                
-                        try (ServicoBlockchain blockchain =
-                                servicosServidor.criarBlockchain()) {
-                
-                            String enderecoAvaliador =
-                                blockchain.consultarEnderecoPorIdGlobal(
-                                    idGlobalAvaliador
+
+                        boolean contestada =
+                                servicosServidor.contestarAvaliacao(
+                                        usuario,
+                                        idGlobalCorrida,
+                                        idGlobalAvaliador,
+                                        motivo
                                 );
-                
-                            blockchain.contestarAvaliacao(
-                                avaliado,
-                                idGlobalCorrida,
-                                enderecoAvaliador,
-                                motivo
-                            );
+
+                        if (!contestada) {
+                            saida.println("ERRO|" + erros.MENSAGEM_INVALIDA);
+                            break;
                         }
-                
+
                         saida.println("OK|" + okays.CONTESTACAO_REGISTRADA);
-                
+
                     } catch (Exception e) {
                         e.printStackTrace();
                         saida.println("ERRO|" + erros.FALHA_INTERNA);
                     }
-                
+
                     break;
+
 
                 case "CONSULTAR_AVALIACAO":
                     if (operacao.length < 3) {
                         saida.println("ERRO|" + erros.MENSAGEM_INVALIDA);
                         break;
                     }
-                
-                    String[] dadosConsultaAvaliacao = operacao[2].split(";", 3);
-                
+
+                    String[] dadosConsultaAvaliacao =
+                            operacao[2].split(";", 3);
+
                     if (dadosConsultaAvaliacao.length != 3) {
                         saida.println("ERRO|" + erros.MENSAGEM_INVALIDA);
                         break;
                     }
-                
+
                     try {
-                        String idGlobalCorrida = dadosConsultaAvaliacao[0];
-                        String idGlobalAvaliador = dadosConsultaAvaliacao[1];
-                        String idGlobalAvaliado = dadosConsultaAvaliacao[2];
-                
-                        try (ServicoBlockchain blockchain =
-                                servicosServidor.criarBlockchain()) {
-                
-                            String enderecoAvaliador =
-                                blockchain.consultarEnderecoPorIdGlobal(
-                                    idGlobalAvaliador
+                        var avaliacao =
+                                servicosServidor.consultarAvaliacao(
+                                        dadosConsultaAvaliacao[0],
+                                        dadosConsultaAvaliacao[1],
+                                        dadosConsultaAvaliacao[2]
                                 );
-                
-                            String enderecoAvaliado =
-                                blockchain.consultarEnderecoPorIdGlobal(
-                                    idGlobalAvaliado
-                                );
-                
-                            var avaliacao = blockchain.consultarAvaliacao(
-                                idGlobalCorrida,
-                                enderecoAvaliador,
-                                enderecoAvaliado
-                            );
-                
-                            saida.println(
-                                "OK|" + new com.google.gson.Gson().toJson(avaliacao)
-                            );
-                        }
-                
+
+                        saida.println(
+                                "OK|" + new com.google.gson.Gson()
+                                        .toJson(avaliacao)
+                        );
+
                     } catch (Exception e) {
                         e.printStackTrace();
                         saida.println("ERRO|" + erros.FALHA_INTERNA);
                     }
-                
+
                     break;
-                
+
+
                 case "CONSULTAR_CONTESTACAO":
                     if (operacao.length < 3) {
                         saida.println("ERRO|" + erros.MENSAGEM_INVALIDA);
                         break;
                     }
-                
-                    String[] dadosConsultaContestacao = operacao[2].split(";", 3);
-                
+
+                    String[] dadosConsultaContestacao =
+                            operacao[2].split(";", 3);
+
                     if (dadosConsultaContestacao.length != 3) {
                         saida.println("ERRO|" + erros.MENSAGEM_INVALIDA);
                         break;
                     }
-                
+
                     try {
-                        String idGlobalCorrida = dadosConsultaContestacao[0];
-                        String idGlobalAvaliador = dadosConsultaContestacao[1];
-                        String idGlobalAvaliado = dadosConsultaContestacao[2];
-                
-                        try (ServicoBlockchain blockchain =
-                                servicosServidor.criarBlockchain()) {
-                
-                            String enderecoAvaliador =
-                                blockchain.consultarEnderecoPorIdGlobal(
-                                    idGlobalAvaliador
+                        var contestacao =
+                                servicosServidor.consultarContestacao(
+                                        dadosConsultaContestacao[0],
+                                        dadosConsultaContestacao[1],
+                                        dadosConsultaContestacao[2]
                                 );
-                
-                            String enderecoAvaliado =
-                                blockchain.consultarEnderecoPorIdGlobal(
-                                    idGlobalAvaliado
-                                );
-                
-                            var contestacao =
-                                blockchain.consultarContestacaoAvaliacao(
-                                    idGlobalCorrida,
-                                    enderecoAvaliador,
-                                    enderecoAvaliado
-                                );
-                
-                            saida.println(
-                                "OK|" + new com.google.gson.Gson().toJson(contestacao)
-                            );
-                        }
-                
+
+                        saida.println(
+                                "OK|" + new com.google.gson.Gson()
+                                        .toJson(contestacao)
+                        );
+
                     } catch (Exception e) {
                         e.printStackTrace();
                         saida.println("ERRO|" + erros.FALHA_INTERNA);
                     }
-                
+
                     break;
-                
+
+
                 case "CONSULTAR_REPUTACAO":
                     if (operacao.length < 3 || operacao[2].isBlank()) {
                         saida.println("ERRO|" + erros.MENSAGEM_INVALIDA);
                         break;
                     }
-                
+
                     try {
-                        String idGlobalUsuario = operacao[2];
-                
-                        try (ServicoBlockchain blockchain =
-                                servicosServidor.criarBlockchain()) {
-                
-                            String enderecoUsuario =
-                                blockchain.consultarEnderecoPorIdGlobal(
-                                    idGlobalUsuario
+                        var reputacao =
+                                servicosServidor.consultarReputacao(
+                                        operacao[2]
                                 );
-                
-                            var reputacao =
-                                blockchain.consultarReputacao(enderecoUsuario);
-                
-                            saida.println(
-                                "OK|" + new com.google.gson.Gson().toJson(reputacao)
-                            );
-                        }
-                
+
+                        saida.println(
+                                "OK|" + new com.google.gson.Gson()
+                                        .toJson(reputacao)
+                        );
+
                     } catch (Exception e) {
                         e.printStackTrace();
                         saida.println("ERRO|" + erros.FALHA_INTERNA);
                     }
-                
+
                     break;
-                
+
+
+                case "REGISTRAR_DENUNCIA":
+                    if (operacao.length < 3) {
+                        saida.println("ERRO|" + erros.MENSAGEM_INVALIDA);
+                        break;
+                    }
+
+                    String[] dadosDenuncia = operacao[2].split(";", 3);
+
+                    if (dadosDenuncia.length != 3) {
+                        saida.println("ERRO|" + erros.MENSAGEM_INVALIDA);
+                        break;
+                    }
+
+                    try {
+                        boolean registrada =
+                                servicosServidor.registrarDenuncia(
+                                        usuario,
+                                        dadosDenuncia[0],
+                                        dadosDenuncia[1],
+                                        dadosDenuncia[2]
+                                );
+
+                        if (!registrada) {
+                            saida.println("ERRO|" + erros.MENSAGEM_INVALIDA);
+                            break;
+                        }
+
+                        saida.println("OK|REGISTRO PUBLICADO");
+
+                    } catch (Exception e) {
+                        e.printStackTrace();
+                        saida.println("ERRO|" + erros.FALHA_INTERNA);
+                    }
+
+                    break;
+
+
+                case "REGISTRAR_AUSENCIA":
+                    if (operacao.length < 3) {
+                        saida.println("ERRO|" + erros.MENSAGEM_INVALIDA);
+                        break;
+                    }
+
+                    String[] dadosAusencia = operacao[2].split(";", 3);
+
+                    if (dadosAusencia.length != 3) {
+                        saida.println("ERRO|" + erros.MENSAGEM_INVALIDA);
+                        break;
+                    }
+
+                    try {
+                        boolean registrada =
+                                servicosServidor.registrarAusencia(
+                                        usuario,
+                                        dadosAusencia[0],
+                                        dadosAusencia[1],
+                                        dadosAusencia[2]
+                                );
+
+                        if (!registrada) {
+                            saida.println("ERRO|" + erros.MENSAGEM_INVALIDA);
+                            break;
+                        }
+
+                        saida.println("OK|REGISTRO PUBLICADO");
+
+                    } catch (Exception e) {
+                        e.printStackTrace();
+                        saida.println("ERRO|" + erros.FALHA_INTERNA);
+                    }
+
+                    break;
+
                 
 
                 case "FINALIZAR":

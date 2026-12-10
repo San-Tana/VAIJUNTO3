@@ -45,4 +45,5 @@ public class erros {
     public static final String CORRIDA_NAO_CONCLUIDA = "CORRIDA_NAO_CONCLUIDA";
     public static final String CORRIDA_NAO_CANCELAVEL = "CORRIDA_NAO_CANCELAVEL";
     public static final String REGISTRO_BLOCKCHAIN_PENDENTE = "REGISTRO_BLOCKCHAIN_PENDENTE";
+    public static final String SESSAO_INVALIDA = "SESSAO_INVALIDA";
 }

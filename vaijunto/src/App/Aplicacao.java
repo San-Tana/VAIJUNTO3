@@ -8,8 +8,10 @@ import java.util.Arrays;
 import java.util.List;
 
 import vaijunto.src.model.okays;
+import vaijunto.src.model.erros;
 
 public class Aplicacao {
+    private static String tokenSessao;
     private static String Usuario;
     private static boolean logado = false;
 
@@ -272,6 +274,24 @@ public class Aplicacao {
 
     private static String requisicao(String mensagem) {
 
+        // Acrescenta o token às operações que exigem autenticação.
+        if (tokenSessao != null && !tokenSessao.isBlank()) {
+    
+            String[] partes = mensagem.split("\\|", 3);
+    
+            if (partes.length >= 2
+                    && !partes[0].equals("LOGIN")
+                    && !partes[0].equals("REGISTRO")
+                    && !partes[0].equals("CONSULTAR")) {
+    
+                partes[1] += ";" + tokenSessao;
+    
+                mensagem = partes.length == 3
+                        ? partes[0] + "|" + partes[1] + "|" + partes[2]
+                        : partes[0] + "|" + partes[1];
+            }
+        }
+
         try (Socket socket = new Socket(hostServidor, portaServidor)) {
 
             System.out.println("Conectado ao servidor!");
@@ -295,9 +315,50 @@ public class Aplicacao {
             ultimaResposta = linha;
 
             String resposta[] = linha.split("\\|", 3);
+
+            System.out.println("\n=== DEBUG LOGIN ===");
+            System.out.println("Código recebido: " + 
+                (resposta.length > 1 ? resposta[1] : "AUSENTE"));
+
+            System.out.println("Constante USUARIO_LOGADO: " + okays.USUARIO_LOGADO);
+            System.out.println("Constante USUARIO_REGISTRADO: " + okays.USUARIO_REGISTRADO);
+
+            System.out.println("Quantidade de campos: " + resposta.length);
+            System.out.println("===================\n");
+
             if (resposta[0].equals("OK")) {
-                if (resposta[1].equals(okays.USUARIO_LOGADO) || resposta[1].equals(okays.USUARIO_REGISTRADO)) {
-                    Usuario = resposta[2];
+                if (resposta[1].equals(okays.USUARIO_LOGADO)
+                        || resposta[1].equals(okays.USUARIO_REGISTRADO)) {
+                
+                    if (resposta.length < 3) {
+                        return "ERRO";
+                    }
+                
+                    String[] dadosSessao = resposta[2].split(";", 2);
+
+                    System.out.println("\n=== DEBUG SESSÃO ===");
+                    System.out.println("Separador encontrado: " + resposta[2].contains(";"));
+                    System.out.println("Quantidade de campos: " + dadosSessao.length);
+                    System.out.println("Usuário recebido: " +
+                        (dadosSessao.length > 0 && !dadosSessao[0].isBlank()));
+                    System.out.println("Token recebido: " +
+                        (dadosSessao.length > 1 && !dadosSessao[1].isBlank()));
+
+                    if (dadosSessao.length == 2) {
+                        Usuario = dadosSessao[0];
+                        tokenSessao = dadosSessao[1];
+                        logado = true;
+                    }
+
+                    System.out.println("Estado de logado: " + logado);
+                    System.out.println("====================\n");                    
+                
+                    if (dadosSessao.length != 2) {
+                        return "ERRO";
+                    }
+                
+                    Usuario = dadosSessao[0];
+                    tokenSessao = dadosSessao[1];
                     logado = true;
                 }
                 else if (resposta[1].startsWith("HISTORICO_")) {
@@ -324,7 +385,18 @@ public class Aplicacao {
                 return "OK";
             }
             else if (resposta[0].equals("ERRO")) {
-                servicosClient.mensagensErros(resposta[1]);
+            
+                if (resposta.length >= 2
+                        && resposta[1].equals(erros.SESSAO_INVALIDA)) {
+            
+                    Usuario = null;
+                    tokenSessao = null;
+                    logado = false;
+                }
+            
+                if (resposta.length >= 2) {
+                    servicosClient.mensagensErros(resposta[1]);
+                }
             }
 
             return "ERRO";

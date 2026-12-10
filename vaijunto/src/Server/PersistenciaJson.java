@@ -73,6 +73,11 @@ public final class PersistenciaJson {
         Path destino = caminhoArquivo(empresa);
         Path temporario = PASTA.resolve(empresa + ".tmp");
 
+        System.out.println("=== DEBUG SALVAMENTO ===");
+        System.out.println("Empresa: " + empresa);
+        System.out.println("Arquivo de destino: "
+                + destino.toAbsolutePath().normalize());
+
         // Primeiro escreve em um arquivo temporário para evitar perder o JSON anterior e ficar com um arquivo incompleto.
         Files.writeString(
                 temporario,
@@ -104,6 +109,14 @@ public final class PersistenciaJson {
             throws IOException {
 
         Path arquivo = caminhoArquivo(empresa);
+        
+        System.out.println("=== DEBUG PERSISTÊNCIA ===");
+        System.out.println("Diretório de execução: "
+                + Path.of("").toAbsolutePath().normalize());
+        System.out.println("Empresa: " + empresa);
+        System.out.println("Arquivo procurado: "
+                + arquivo.toAbsolutePath().normalize());
+        System.out.println("Arquivo existe: " + Files.exists(arquivo));
 
         // Primeira inicialização: ainda não existe arquivo.
         if (!Files.exists(arquivo)) {

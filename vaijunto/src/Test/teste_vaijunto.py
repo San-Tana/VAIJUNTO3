@@ -1,19 +1,65 @@
 import unittest, socket, os, uuid, time, json, urllib.request, concurrent.futures
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
+from threading import Lock
 
 HOST=os.getenv('VAIJUNTO_HOST','localhost')
 PORTS={e:int(os.getenv('PORT_'+e,str(5000+i))) for i,e in enumerate('ABC')}
 RPC=[os.getenv('RPC_'+e,'http://localhost:'+str(8545+i)) for i,e in enumerate('ABC')]
 RUN=uuid.uuid4().hex[:8]
 
-def tcp(e,msg):
-    with socket.create_connection((HOST,PORTS[e]),timeout=10) as s:
-        s.settimeout(240)
-        s.sendall((msg+'\n').encode())
-        with s.makefile('r',encoding='utf-8') as f: result=f.readline().strip()
-    if not result: raise AssertionError('Servidor encerrou sem resposta: '+msg.split('|')[0])
-    return result
+LOG_LOCK = Lock()
+
+def log(mensagem):
+    with LOG_LOCK:
+        horario = datetime.now().strftime('%H:%M:%S')
+        print(f'[{horario}] {mensagem}', flush=True)
+
+def tcp(e, msg):
+    comando = msg.split('|')[0]
+    inicio = time.monotonic()
+
+    log(f'[EMP_{e}] Enviando: {comando}')
+
+    try:
+        with socket.create_connection(
+            (HOST, PORTS[e]), timeout=10
+        ) as s:
+
+            s.settimeout(240)
+            s.sendall((msg + '\n').encode())
+
+            with s.makefile('r', encoding='utf-8') as f:
+                result = f.readline().strip()
+
+        duracao = time.monotonic() - inicio
+
+        if not result:
+            raise AssertionError(
+                'Servidor encerrou sem resposta: ' + comando
+            )
+
+        # Exibe somente o status e o código da resposta.
+        # Não imprime tokens, senhas ou dados pessoais.
+        partes = result.split('|', 2)
+        resposta = '|'.join(partes[:2])
+
+        log(
+            f'[EMP_{e}] {comando}: '
+            f'{resposta} ({duracao:.2f}s)'
+        )
+
+        return result
+
+    except Exception as erro:
+        duracao = time.monotonic() - inicio
+
+        log(
+            f'[EMP_{e}] FALHA em {comando}: '
+            f'{erro} ({duracao:.2f}s)'
+        )
+
+        raise
 
 def ok(r):
     if not r.startswith('OK|'): raise AssertionError(r)
@@ -36,7 +82,21 @@ class Client:
         self.token=ok(tcp(self.e,'LOGIN|'+self.name+';'+self.password)).split(';',1)[1]
     def raw(self,cmd,data=None): return tcp(self.e,cmd+'|'+self.name+';'+self.token+('|' + data if data is not None else ''))
     def call(self,cmd,data=None): return ok(self.raw(cmd,data))
-    def balance(self): return tuple(map(int,self.call('CONSULTAR_SALDO').split(';')))
+
+    def balance(self):
+        saldo = tuple(
+            map(int, self.call('CONSULTAR_SALDO').split(';'))
+        )
+
+        log(
+            f'[{self.gid}] SALDO | '
+            f'Disponivel: {saldo[0]} | '
+            f'Comprometido: {saldo[1]} | '
+            f'Total: {saldo[2]}'
+        )
+
+        return saldo
+        
     def credit(self,n): self.call('ADICIONAR_CREDITOS',str(n))
     def publish(self,a,b,n,when,seats=1):
         self.call('MOTORISTA'); self.call('PUBLICAR',f'{a};{b};{when:%d&%m&%Y&%H:%M};{seats};{n};{a}&{b}')
@@ -63,6 +123,23 @@ def future(hours=72): return datetime.now(ZoneInfo('America/Sao_Paulo'))+timedel
 def route(tag): return ('Origem'+RUN+tag,'Destino'+RUN+tag)
 
 class Tests(unittest.TestCase):
+    def setUp(self):
+        self.inicio = time.monotonic()
+
+        print('\n' + '=' * 65, flush=True)
+        log(f'INICIANDO TESTE: {self._testMethodName}')
+        print('=' * 65, flush=True)
+
+    def tearDown(self):
+        duracao = time.monotonic() - self.inicio
+
+        print('-' * 65, flush=True)
+        log(
+            f'FIM DO TESTE: {self._testMethodName} '
+            f'({duracao:.2f}s)'
+        )
+        print('=' * 65, flush=True)
+
     def test_double_spend(self):
         p=Client('A'); b=Client('B',True); c=Client('C',True); p.credit(100)
         a,z=route('D1'); x,y=route('D2'); b.publish(a,z,70,future()); c.publish(x,y,70,future())

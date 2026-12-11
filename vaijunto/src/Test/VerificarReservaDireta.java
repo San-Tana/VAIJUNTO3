@@ -65,8 +65,20 @@ public class VerificarReservaDireta {
             String idCorrida = args[2];
 
             // Recupera o identificador financeiro salvo no cadastro.
-            String idReserva =
+            String idReserva;
+            
+            if (idCorrida.matches(
+                    "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-"
+                    + "[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-"
+                    + "[0-9a-fA-F]{12}")) {
+            
+                idReserva = idCorrida;
+            
+            } else {
+            
+                idReserva =
                     passageiro.obterReservaFinanceiraDireta(idCorrida);
+            }
 
             if (idReserva == null || idReserva.isBlank()) {
                 System.out.println(

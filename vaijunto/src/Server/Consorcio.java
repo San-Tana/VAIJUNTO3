@@ -2005,6 +2005,17 @@ public final class Consorcio {
     
             return "ERRO|" + erros.FALHA_NA_RESERVA;
         }
+
+        // Guarda a associação após a confirmação financeira,
+        // antes de confirmar a vaga no servidor proprietário.
+        clientePassageiro.registrarReservaFinanceiraDireta(
+                idGlobal,
+                transacaoId
+        );
+
+        if (!servicosServidor.salvarDados()) {
+            return "ERRO|" + erros.FALHA_AO_SALVAR;
+        }
     
         // =================================================
         // ETAPA 4: COMMIT DA VAGA
@@ -2049,12 +2060,6 @@ public final class Consorcio {
             return "ERRO|" + erros.TRANSACAO_PENDENTE
                     + "|" + transacaoId;
         }
-
-        // Guarda a associação entre a corrida e a reserva financeira.
-        clientePassageiro.registrarReservaFinanceiraDireta(
-                idGlobal,
-                transacaoId
-        );
     
         // =================================================
         // ETAPA 5: ATUALIZAR HISTÓRICO DO PASSAGEIRO
@@ -2778,13 +2783,6 @@ public final class Consorcio {
                 return "ERRO|" + erros.FALHA_NA_RESERVA;
             }
 
-            // Evita repetir um cancelamento já concluído.
-            if (passageiroLocal.getStatusCorrida(idGlobal)
-                    == cliente.StatusHistorico.CANCELADA_POR_PASSAGEIRO) {
-
-                return "OK|" + okays.CORRIDA_CANCELADA;
-            }
-
             // Recupera o identificador da reserva financeira.
             String transacaoId =
                     passageiroLocal.obterReservaFinanceiraDireta(idGlobal);
@@ -2809,41 +2807,47 @@ public final class Consorcio {
             // =================================================
             // ETAPA 1: CANCELAMENTO FINANCEIRO
             // =================================================
-
-            if (!passageiroLocal
-                    .cancelamentoFinanceiroDiretoConfirmado(idGlobal)) {
-
-                try (ServicoBlockchain blockchain =
-                        new ServicoBlockchain()) {
-
-                    // Consulta o estado do único trecho da reserva direta.
-                    var trecho = blockchain.consultarTrechoFinanceiro(
+            
+            try (ServicoBlockchain blockchain =
+                    new ServicoBlockchain()) {
+            
+                var trecho = blockchain.consultarTrechoFinanceiro(
+                        transacaoId,
+                        BigInteger.ZERO
+                );
+            
+                BigInteger estadoFinanceiro = trecho.getValue4();
+            
+                // Estado 0: COMPROMETIDO.
+                if (BigInteger.ZERO.equals(estadoFinanceiro)) {
+            
+                    blockchain.cancelarReserva(
+                            passageiroLocal,
+                            transacaoId
+                    );
+            
+                    // Confirma o resultado diretamente no contrato.
+                    trecho = blockchain.consultarTrechoFinanceiro(
                             transacaoId,
                             BigInteger.ZERO
                     );
-
-                    // Estado 2 corresponde a REEMBOLSADO.
-                    boolean jaReembolsado =
-                            BigInteger.valueOf(2).equals(trecho.getValue4());
-
-                    if (!jaReembolsado) {
-
-                        // A transação é assinada pela carteira do passageiro.
-                        blockchain.cancelarReserva(
-                                passageiroLocal,
-                                transacaoId
-                        );
-                    }
+            
+                    estadoFinanceiro = trecho.getValue4();
                 }
-
-                // Guarda que o reembolso já foi confirmado.
-                passageiroLocal.marcarCancelamentoFinanceiroDireto(
-                        idGlobal
-                );
-
-                if (!servicosServidor.salvarDados()) {
-                    return "ERRO|" + erros.FALHA_AO_SALVAR;
+            
+                // Somente continua se estiver REEMBOLSADO.
+                if (!BigInteger.valueOf(2).equals(estadoFinanceiro)) {
+                    return "ERRO|" + erros.FALHA_NA_RESERVA;
                 }
+            }
+            
+            // Atualiza o controle financeiro local.
+            passageiroLocal.marcarCancelamentoFinanceiroDireto(
+                    idGlobal
+            );
+            
+            if (!servicosServidor.salvarDados()) {
+                return "ERRO|" + erros.FALHA_AO_SALVAR;
             }
 
             // =================================================

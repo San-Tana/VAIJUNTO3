@@ -775,29 +775,29 @@ public class servicosServidor {
         corrida c = corridas.get(idLocal);
 
         if (c == null) {
-            return "ERRO|Corrida não encontrada.";
+            return "ERRO|" + erros.CORRIDA_NAO_ENCONTRADA;
         }
 
         // Confere se o identificador global corresponde à corrida local.
         String idEsperado = identificadorGlobal.gerar(empresa, idLocal);
 
         if (!idEsperado.equals(idGlobal)) {
-            return "ERRO|Identificador da corrida inválido.";
+            return "ERRO|" + erros.ID_INVALIDO;
         }
 
         // Verifica se o usuário é realmente o motorista.
         if (!c.getmotorista().equals(usuario)) {
-            return "ERRO|Apenas o motorista pode iniciar esta corrida.";
+            return "ERRO|" + erros.CORRIDA_PASSAGEIRO;
         }
 
         // Só é permitido iniciar corridas ainda publicadas.
         if (c.getStatus() != corrida.StatusCorrida.PUBLICADA) {
-            return "ERRO|Esta corrida não pode mais ser iniciada.";
+            return "ERRO|" + erros.CORRIDA_NAO_INICIAVEL;
         }
 
         // Altera o estado da corrida.
         if (!c.iniciarCorrida()) {
-            return "ERRO|Não foi possível iniciar a corrida.";
+            return "ERRO|" + erros.FALHA_AO_INICIAR;
         }
 
         // Persiste a alteração.
@@ -806,7 +806,7 @@ public class servicosServidor {
             // Se a gravação falhar, retorna a corrida ao estado anterior.
             c.reverterInicio();
 
-            return "ERRO|Falha ao salvar o início da corrida.";
+            return "ERRO|" + erros.FALHA_AO_SALVAR;
         }
 
         // Registra o início na blockchain.
@@ -816,10 +816,10 @@ public class servicosServidor {
                 "",
                 "Corrida iniciada pelo motorista")) {
 
-            return "ERRO|Corrida iniciada localmente, mas pendente de registro na blockchain.";
+            return "ERRO|" + erros.INICIO_BLOCKCHAIN_PENDENTE;
         }
 
-        return "OK|Corrida iniciada com sucesso.";
+        return "OK|" + okays.CORRIDA_INICIADA;
     }
 
 
@@ -1929,6 +1929,29 @@ public class servicosServidor {
 
         if (reservaOriginal == null) {
             return "ERRO|" + erros.CORRIDA_NAO_RESERVADA;
+        }
+
+        // Remove a participação ativa na blockchain,
+        // preservando o histórico do passageiro.
+        try (ServicoBlockchain blockchain = criarBlockchain()) {
+        
+            if (blockchain.consultarParticipanteAtivo(
+                    idGlobal, idPassageiro)) {
+        
+                blockchain.removerParticipanteCorrida(
+                        idGlobal,
+                        idPassageiro
+                );
+            }
+        
+        } catch (Exception e) {
+        
+            System.err.println(
+                    "Falha ao remover participante da reserva composta: "
+                    + e.getMessage()
+            );
+        
+            return "ERRO|" + erros.FALHA_NA_RESERVA;
         }
 
         boolean cancelou = c.cancelarReservaConfirmada(

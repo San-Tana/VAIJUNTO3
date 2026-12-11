@@ -1,7 +1,11 @@
 import argparse, subprocess, time, json
-from teste_vaijunto import rpc, RPC, Client, route, future
+from teste_vaijunto import rpc, RPC, Client, route, future, log
 
-def docker(*args): subprocess.run(['docker',*args],check=True)
+def docker(*args):
+    log('Docker: ' + ' '.join(args))
+    subprocess.run(['docker', *args], check=True)
+    log('Operacao Docker concluida')
+    
 def height(u): return int(rpc(u,'eth_blockNumber',[]),16)
 def agreement():
     h=hex(min(map(height,RPC))); blocks=[rpc(u,'eth_getBlockByNumber',[h,False]) for u in RPC]

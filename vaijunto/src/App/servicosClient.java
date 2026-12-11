@@ -270,117 +270,192 @@ public class servicosClient {
     public static void mensagensOkays(String mensagem) {
         if (mensagem.equals(okays.USUARIO_LOGADO))
             System.out.println("Cliente logado com sucesso, bem vindo de volta!");
+        
         else if (mensagem.equals(okays.USUARIO_REGISTRADO))
             System.out.println("Cliente registrado com sucesso, bem vindo!");
+        
         else if (mensagem.equals(okays.USUARIO_DESLOGADO))
             System.out.println("Cliente deslogado com sucesso, até a próxima!");
+        
         else if (mensagem.equals(okays.NOME_DISPONIVEL))
             System.out.println("Nome de usuário disponível.");
+        
         else if (mensagem.equals(okays.CORRIDA_CRIADA))
             System.out.println("Corrida criada com sucesso!");
+        
         else if (mensagem.equals(okays.CORRIDA_ENCONTRADA))
             System.out.println("Corrida encontrada com sucesso!");
+        
         else if (mensagem.equals(okays.CORRIDA_RESERVADA))
             System.out.println("Corrida reservada com sucesso!");
+        
         else if (mensagem.equals(okays.CORRIDA_CANCELADA))
             System.out.println("Corrida cancelada com sucesso!");
+        
         else if (mensagem.equals(okays.HISTORICO_ENCONTRADO))
             System.out.println("Histórico encontrado.");
+        
         else if (mensagem.equals(okays.EMPRESA_CONFIGURADA))
             System.out.println("Empresa configurada com sucesso.");
+        
         else if (mensagem.equals(okays.RESERVA_PREPARADA))
             System.out.println("Reserva preparada com sucesso.");
+        
         else if (mensagem.equals(okays.RESERVA_CONFIRMADA))
             System.out.println("Reserva confirmada com sucesso.");
+        
         else if (mensagem.equals(okays.RESERVA_ABORTADA))
             System.out.println("Reserva abortada com sucesso.");
+        
         else if (mensagem.equals("REGISTRO PUBLICADO"))
             System.out.println("Ocorrência registrada com sucesso na blockchain!");
+        
+        else if (mensagem.equals(okays.CORRIDA_INICIADA))
+            System.out.println("Corrida iniciada com sucesso!");
+
+        // Caso não tenha uma mensagem apropriada
+        else
+            System.out.println(mensagem);
     }
 
     public static void mensagensErros(String mensagem) {
         if (mensagem.equals(erros.USUARIO_LOGADO))
             System.out.println("Usuário já está logado em outra máquina.");
+
         else if (mensagem.equals(erros.CAMPO_VAZIO)) 
             System.out.println("Campo vazio, tente novamente.");
+
         else if (mensagem.equals(erros.USUARIO_SEM_REGISTRO)) 
             System.out.println("Usuario não encontrado. Faça registro no sistema. ");
+
         else if (mensagem.equals(erros.SENHA_ERRADA))
             System.out.println("Senha incorreta, tente novamente.");
+
         else if (mensagem.equals(erros.USUARIO_IGUAL)) 
             System.out.println("Esse nome de usuário já está em uso, escolha outro.");
+        
         else if (mensagem.equals(erros.USUARIO_PASSAGEIRO))
             System.out.println("Não é possível criar uma viajem sem um veiculo registrado");
+        
         else if (mensagem.equals(erros.ENTRADA_INVALIDA)) 
             System.out.println("Entrada inválida, tente novamente.");
+        
         else if (mensagem.equals(erros.ID_INVALIDO))
             System.out.println("ID inválido, tente novamente.");
+        
         else if (mensagem.equals(erros.CORRIDA_CHEIA))
             System.out.println("Corrida cheia, tente outra.");
+        
         else if (mensagem.equals(erros.CORRIDA_NAO_ENCONTRADA))
             System.out.println("Corrida não encontrada, tente outra.");
+        
         else if (mensagem.equals(erros.CORRIDA_FINALIZADA))
             System.out.println("Corrida já finalizada, tente outra.");
+        
         else if (mensagem.equals(erros.CORRIDA_JA_RESERVADA))
             System.out.println("Você já reservou essa corrida.");
+        
         else if (mensagem.equals(erros.CORRIDA_MOTORISTA))
             System.out.println("Você é o motorista dessa corrida.");
+        
         else if (mensagem.equals(erros.CORRIDA_NAO_RESERVADA))
             System.out.println("Você não reservou essa corrida.");
+        
         else if (mensagem.equals(erros.HISTORICO_VAZIO))
             System.out.println("Você não possui corridas no histórico.");     
+        
         else if(mensagem.equals(erros.HISTORICO_NAO_SALVO)) 
             System.out.println("Reserva realizada com sucesso, mas persistência do histôrico falhou");
+        
         else if (mensagem.equals(erros.MENSAGEM_INVALIDA))
             System.out.println("Mensagem recebida em formato inválido.");
+        
         else if (mensagem.equals(erros.BUSCA_INVALIDA))
             System.out.println("Parâmetros da busca inválidos.");
+        
         else if (mensagem.equals(erros.SERVIDOR_INDISPONIVEL))
             System.out.println("Servidor indisponível no momento.");
+        
         else if (mensagem.equals(erros.TEMPO_ESGOTADO))
             System.out.println("Tempo limite da operação esgotado.");
+        
         else if (mensagem.equals(erros.RESPOSTA_INVALIDA))
             System.out.println("Resposta recebida em formato inválido.");
+        
         else if (mensagem.equals(erros.METODO_INVALIDO))
             System.out.println("Método de comunicação inválido.");
+        
         else if (mensagem.equals(erros.IDS_OBRIGATORIOS))
             System.out.println("É necessário informar os IDs das corridas.");
+        
         else if (mensagem.equals(erros.LIMITE_DE_IDS))
             System.out.println("Quantidade de IDs acima do limite permitido.");
+        
         else if (mensagem.equals(erros.BUSCA_INTERROMPIDA))
             System.out.println("A busca foi interrompida.");
+        
         else if (mensagem.equals(erros.RESERVA_REMOTA_INDISPONIVEL))
             System.out.println("Não foi possível acessar o servidor responsável pela reserva.");
+        
         else if (mensagem.equals(erros.PASSAGEIRO_INVALIDO))
             System.out.println("Passageiro inválido.");
+        
         else if (mensagem.equals(erros.FALHA_NA_RESERVA))
             System.out.println("Não foi possível realizar a reserva.");
+        
         else if (mensagem.equals(erros.PERCURSO_INVALIDO))
             System.out.println("Percurso informado inválido.");
+        
         else if (mensagem.equals(erros.FALHA_AO_SALVAR))
             System.out.println("Falha ao salvar os dados.");
+        
         else if (mensagem.equals(erros.FALHA_AO_CARREGAR))
             System.out.println("Falha ao carregar os dados.");
+        
         else if (mensagem.equals(erros.FALHA_INTERNA))
             System.out.println("Ocorreu um erro interno no servidor.");
+        
         else if (mensagem.equals(erros.ETAPA_INVALIDA))
             System.out.println("Uma das etapas da viagem é inválida.");
+        
         else if (mensagem.equals(erros.ETAPA_DUPLICADA))
             System.out.println("A viagem contém etapas duplicadas.");
+        
         else if (mensagem.equals(erros.RESERVA_PARCIAL))
             System.out.println("Não foi possível concluir todas as etapas da reserva.");
+        
         else if (mensagem.equals(erros.RESERVA_NAO_PREPARADA))
             System.out.println("A reserva não foi preparada anteriormente.");
+        
         else if (mensagem.equals(erros.FALHA_AO_CONFIRMAR))
             System.out.println("Não foi possível confirmar a reserva.");
+        
         else if (mensagem.equals(erros.FALHA_AO_ABORTAR))
             System.out.println("Não foi possível abortar a reserva.");
+        
         else if (mensagem.equals(erros.HISTORICO_NAO_SALVO))
             System.out.println("Reserva realizada com sucesso, mas houve falha ao salvar o histórico.");
+        
         else if (mensagem.equals(erros.TRANSACAO_PENDENTE))
             System.out.println("A transação ainda está pendente de confirmação.");
+        
         else if (mensagem.equals(erros.SESSAO_INVALIDA))
             System.out.println("Sessão inválida ou expirada. Faça login novamente.");
+        
+        else if (mensagem.equals(erros.CORRIDA_PASSAGEIRO))
+            System.out.println("Apenas o motorista pode realizar esta operação.");
+        
+        else if (mensagem.equals(erros.CORRIDA_NAO_INICIAVEL))
+            System.out.println("Esta corrida não pode mais ser iniciada.");
+        
+        else if (mensagem.equals(erros.FALHA_AO_INICIAR))
+            System.out.println("Não foi possível iniciar a corrida.");
+        
+        else if (mensagem.equals(erros.INICIO_BLOCKCHAIN_PENDENTE))
+            System.out.println("Corrida iniciada localmente, mas pendente de registro na blockchain.");
+
+        else
+            System.out.println("Erro: " + mensagem);
     }
 
     // Solicita a quantidade de créditos desejada.

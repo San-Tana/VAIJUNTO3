@@ -46,4 +46,9 @@ public class erros {
     public static final String CORRIDA_NAO_CANCELAVEL = "CORRIDA_NAO_CANCELAVEL";
     public static final String REGISTRO_BLOCKCHAIN_PENDENTE = "REGISTRO_BLOCKCHAIN_PENDENTE";
     public static final String SESSAO_INVALIDA = "SESSAO_INVALIDA";
+    public static final String CORRIDA_INICIADA = "CORRIDA_INICIADA";
+    public static final String CORRIDA_NAO_INICIAVEL = "CORRIDA_NAO_INICIAVEL";
+    public static final String FALHA_AO_INICIAR = "FALHA_AO_INICIAR_CORRIDA";
+    public static final String INICIO_BLOCKCHAIN_PENDENTE = "INICIO_BLOCKCHAIN_PENDENTE";
+
 }

@@ -12,8 +12,10 @@ DADOS_DIR = $(CURDIR)/dados
 WALLETS_DIR = $(CURDIR)/wallets
 CONTRACTS_DIR = $(CURDIR)/contracts
 
-# Endereço do Besu dentro da rede Docker
-BESU_RPC_URL_DOCKER = http://vaijunto-node-a:8545
+# Endereços RPC dos respectivos nós Besu
+BESU_RPC_URL_A ?= http://vaijunto-node-a:8545
+BESU_RPC_URL_B ?= http://vaijunto-node-b:8545
+BESU_RPC_URL_C ?= http://vaijunto-node-c:8545
 
 # Portas TCP
 PORT_A = 5000
@@ -57,7 +59,7 @@ run-a: verificar-rede preparar-diretorios build
 	-e WALLET_PASSWORD \
 	-e USER_WALLET_PASSWORD \
 	-e COMPANY_WALLET_PASSWORD \
-	-e BESU_RPC_URL="$(BESU_RPC_URL_DOCKER)" \
+	-e BESU_RPC_URL="$(BESU_RPC_URL_A)" \
 	-p $(PORT_A):$(PORT_A) \
 	-p $(PORT_REST_A):$(PORT_REST_A) \
 	$(IMAGE) EMP_A $(PORT_A) $(PORT_REST_A) $(PEERS_A)
@@ -73,7 +75,7 @@ run-b: verificar-rede preparar-diretorios build
 	-e WALLET_PASSWORD \
 	-e USER_WALLET_PASSWORD \
 	-e COMPANY_WALLET_PASSWORD \
-	-e BESU_RPC_URL="$(BESU_RPC_URL_DOCKER)" \
+	-e BESU_RPC_URL="$(BESU_RPC_URL_B)" \
 	-p $(PORT_B):$(PORT_B) \
 	-p $(PORT_REST_B):$(PORT_REST_B) \
 	$(IMAGE) EMP_B $(PORT_B) $(PORT_REST_B) $(PEERS_B)
@@ -89,7 +91,7 @@ run-c: verificar-rede preparar-diretorios build
 	-e WALLET_PASSWORD \
 	-e USER_WALLET_PASSWORD \
 	-e COMPANY_WALLET_PASSWORD \
-	-e BESU_RPC_URL="$(BESU_RPC_URL_DOCKER)" \
+	-e BESU_RPC_URL="$(BESU_RPC_URL_C)" \
 	-p $(PORT_C):$(PORT_C) \
 	-p $(PORT_REST_C):$(PORT_REST_C) \
 	$(IMAGE) EMP_C $(PORT_C) $(PORT_REST_C) $(PEERS_C)

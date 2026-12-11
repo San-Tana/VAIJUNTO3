@@ -41,8 +41,7 @@ public class cliente {
     // Dados públicos e referência da carteira
     private String enderecoCarteira;
     private String caminhoCarteira;
-
-
+    
 
     public cliente(
             String usuario,

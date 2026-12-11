@@ -231,6 +231,47 @@ public class Servidor {
 
                     break;
 
+                case "INICIAR":
+
+                    if (operacao.length < 3 || operacao[2].isBlank()) {
+                        saida.println("ERRO|" + erros.MENSAGEM_INVALIDA);
+                        break;
+                    }
+
+                    try {
+                        String idGlobal = operacao[2];
+
+                        String empresaCorrida =
+                                identificadorGlobal.obterEmpresa(idGlobal);
+
+                        String idLocal =
+                                identificadorGlobal.obterIdLocal(idGlobal);
+
+                        if (!consorcio.empresa().equals(empresaCorrida)) {
+                            saida.println("ERRO|" + erros.MENSAGEM_INVALIDA);
+                            break;
+                        }
+
+                        String respostaInicio =
+                                servicosServidor.iniciarCorridaMotorista(
+                                        usuario,
+                                        idLocal,
+                                        idGlobal
+                                );
+
+                        if (respostaInicio.startsWith("OK|")) {
+                            consorcio.publicou();
+                        }
+
+                        saida.println(respostaInicio);
+
+                    } catch (Exception e) {
+                        e.printStackTrace();
+                        saida.println("ERRO|" + erros.FALHA_INTERNA);
+                    }
+
+                    break;
+
                 case "CONCLUIR":
                     if (operacao.length < 3 || operacao[2].isBlank()) {
                         saida.println("ERRO|" + erros.MENSAGEM_INVALIDA);
@@ -445,6 +486,32 @@ public class Servidor {
 
                     break;
 
+                case "CONSULTAR_OCORRENCIAS":
+
+                    if (operacao.length < 3 || operacao[2].isBlank()) {
+                        saida.println("ERRO|" + erros.MENSAGEM_INVALIDA);
+                        break;
+                    }
+
+                    try {
+                        var ocorrencias =
+                                servicosServidor.consultarOcorrencias(
+                                        usuario,
+                                        operacao[2]
+                                );
+
+                        saida.println(
+                                "OK|OCORRENCIAS_CONSULTADAS|"
+                                + new com.google.gson.Gson()
+                                        .toJson(ocorrencias)
+                        );
+
+                    } catch (Exception e) {
+                        e.printStackTrace();
+                        saida.println("ERRO|" + erros.FALHA_INTERNA);
+                    }
+
+                    break;
 
                 case "REGISTRAR_DENUNCIA":
                     if (operacao.length < 3) {
@@ -473,7 +540,7 @@ public class Servidor {
                             break;
                         }
 
-                        saida.println("OK|REGISTRO PUBLICADO");
+                        saida.println("OK|" + okays.REGISTRO_PUBLICADO);
 
                     } catch (Exception e) {
                         e.printStackTrace();

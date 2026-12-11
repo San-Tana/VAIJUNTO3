@@ -1455,10 +1455,14 @@ public final class Consorcio {
                 etapasCompostas.add(idGlobal);
                 precoTotal += detalhes.preco();
                 
-                String motoristaGlobal = identificadorGlobal.gerar(
-                    detalhes.empresa(),
-                    detalhes.motorista()
-                );
+                String motoristaGlobal = detalhes.motorista();
+
+                if (!motoristaGlobal.contains(":")) {
+                    motoristaGlobal = identificadorGlobal.gerar(
+                        detalhes.empresa(),
+                        motoristaGlobal
+                    );
+                }
 
 
                 String dados = idGlobal + ";"

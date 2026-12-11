@@ -122,8 +122,12 @@ public class Aplicacao {
                                 5. Consultar avaliação
                                 6. Consultar contestação
                                 7. Consultar reputação
-                                8. Voltar
-                        
+                                8. Iniciar corrida (motorista)
+                                9. Registrar denúncia
+                                10. Registrar ausência
+                                11. Consultar ocorrências
+                                12. Voltar
+
                                 Escolha: """);
                         
                             opcao = scan.nextLine().trim();
@@ -252,13 +256,92 @@ public class Aplicacao {
                                     );
                         
                                     if (resposta.equals("OK")) {
-                                        System.out.println("Dados da reputação:");
-                                        System.out.println(obterDadosResposta());
+                                        servicosClient.exibirReputacao(
+                                            idUsuario,
+                                            obterDadosResposta()
+                                        );
                                     }
                                     break;
                                 }
                         
-                                case "8":
+                                case "8": {
+                                    resposta = requisicao(
+                                        "INICIAR|" + Usuario + "|" + idCorrida
+                                    );
+                                    break;
+                                }
+                                
+                                case "9": {
+                                    String idGlobalCorrida =
+                                        selecionarCorridaParaAvaliacao(idCorrida, scan);
+
+                                    if (idGlobalCorrida == null) {
+                                        break;
+                                    }
+
+                                    System.out.print("ID global do usuário denunciado: ");
+                                    String idDenunciado = scan.nextLine().trim();
+
+                                    System.out.print("Descrição da denúncia: ");
+                                    String descricao = scan.nextLine().trim();
+
+                                    resposta = requisicao(
+                                        "REGISTRAR_DENUNCIA|" + Usuario + "|"
+                                        + idGlobalCorrida + ";"
+                                        + idDenunciado + ";"
+                                        + descricao
+                                    );
+
+                                    break;
+                                }
+
+                                case "10": {
+                                    String idGlobalCorrida =
+                                        selecionarCorridaParaAvaliacao(idCorrida, scan);
+
+                                    if (idGlobalCorrida == null) {
+                                        break;
+                                    }
+
+                                    System.out.print("ID global do usuário ausente: ");
+                                    String idAusente = scan.nextLine().trim();
+
+                                    System.out.print("Descrição da ausência: ");
+                                    String descricao = scan.nextLine().trim();
+
+                                    resposta = requisicao(
+                                        "REGISTRAR_AUSENCIA|" + Usuario + "|"
+                                        + idGlobalCorrida + ";"
+                                        + idAusente + ";"
+                                        + descricao
+                                    );
+
+                                    break;
+                                }
+
+                                case "11": {
+
+                                    System.out.print("ID global do usuário: ");
+
+                                    String idUsuario = scan.nextLine().trim();
+
+                                    resposta = requisicao(
+                                        "CONSULTAR_OCORRENCIAS|" + Usuario + "|"
+                                        + idUsuario
+                                    );
+
+                                    if (resposta.equals("OK")) {
+
+                                        servicosClient.exibirOcorrencias(
+                                                idUsuario,
+                                                obterDadosResposta()
+                                        );
+                                    }
+
+                                    break;
+                                }
+
+                                case "12":
                                     break;
                         
                                 default:

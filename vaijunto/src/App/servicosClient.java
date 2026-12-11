@@ -294,6 +294,8 @@ public class servicosClient {
             System.out.println("Reserva confirmada com sucesso.");
         else if (mensagem.equals(okays.RESERVA_ABORTADA))
             System.out.println("Reserva abortada com sucesso.");
+        else if (mensagem.equals("REGISTRO PUBLICADO"))
+            System.out.println("Ocorrência registrada com sucesso na blockchain!");
     }
 
     public static void mensagensErros(String mensagem) {
@@ -414,5 +416,126 @@ public class servicosClient {
         System.out.println("Comprometido: " + dados[1] + " créditos");
         System.out.println("Total: " + dados[2] + " créditos");
         System.out.println("======================");
+    }
+
+    public static void exibirReputacao(
+            String idUsuario, String dados) {
+
+        try {
+            com.google.gson.JsonObject reputacao =
+                    com.google.gson.JsonParser
+                        .parseString(dados)
+                        .getAsJsonObject();
+
+            java.math.BigInteger somaNotas =
+                    reputacao.get("somaNotas").getAsBigInteger();
+
+            java.math.BigInteger quantidade =
+                    reputacao.get("quantidade").getAsBigInteger();
+
+            java.math.BigDecimal media =
+                    reputacao.get("mediaCentesimos")
+                        .getAsBigDecimal()
+                        .movePointLeft(2);
+
+            System.out.println("\n=== REPUTAÇÃO VAIJUNTO ===");
+            System.out.println("Usuário: " + idUsuario);
+            System.out.println("Avaliações recebidas: " + quantidade);
+            System.out.println("Soma das notas: " + somaNotas);
+
+            if (quantidade.signum() == 0) {
+                System.out.println("Média: Nenhuma avaliação recebida.");
+            } else {
+                System.out.printf("Média: %.2f / 5%n", media);
+            }
+
+            System.out.println("==========================");
+
+        } catch (RuntimeException e) {
+            System.out.println("Dados de reputação inválidos.");
+        }
+    }
+
+    public static void exibirOcorrencias(
+            String idUsuario, String dados) {
+
+        try {
+            com.google.gson.JsonArray ocorrencias =
+                    com.google.gson.JsonParser
+                        .parseString(dados)
+                        .getAsJsonArray();
+
+            int denuncias = 0;
+            int ausencias = 0;
+
+            // Contabiliza os registros de cada tipo.
+            for (var elemento : ocorrencias) {
+
+                var registro = elemento.getAsJsonObject();
+
+                String tipo = registro.get("tipo").getAsString();
+
+                if ("DENUNCIA".equals(tipo)) {
+                    denuncias++;
+                } else if ("AUSENCIA_ALEGADA".equals(tipo)) {
+                    ausencias++;
+                }
+            }
+
+            System.out.println("\n=== OCORRÊNCIAS VAIJUNTO ===");
+            System.out.println("Usuário: " + idUsuario);
+            System.out.println("Denúncias registradas: " + denuncias);
+            System.out.println("Ausências alegadas: " + ausencias);
+            System.out.println("Total: " + ocorrencias.size());
+
+            if (ocorrencias.isEmpty()) {
+                System.out.println("Nenhuma ocorrência encontrada.");
+            }
+
+            for (var elemento : ocorrencias) {
+
+                var registro = elemento.getAsJsonObject();
+
+                String tipo = registro.get("tipo").getAsString();
+
+                String horario = java.time.Instant
+                        .ofEpochSecond(
+                            registro.get("horario").getAsLong()
+                        )
+                        .atZone(
+                            java.time.ZoneId.of("America/Sao_Paulo")
+                        )
+                        .format(
+                            java.time.format.DateTimeFormatter
+                                .ofPattern("dd/MM/yyyy HH:mm:ss")
+                        );
+
+                System.out.println("----------------------------");
+
+                System.out.println("Registro: "
+                        + registro.get("id").getAsString());
+
+                System.out.println("Tipo: "
+                        + ("DENUNCIA".equals(tipo)
+                            ? "Denúncia"
+                            : "Ausência alegada"));
+
+                System.out.println("Corrida: "
+                        + registro.get("idCorrida").getAsString());
+
+                System.out.println("Carteira do autor: "
+                        + registro.get("autor").getAsString());
+
+                System.out.println("Descrição: "
+                        + registro.get("descricao").getAsString());
+
+                System.out.println("Data do registro: " + horario);
+            }
+
+            System.out.println("============================");
+
+        } catch (RuntimeException e) {
+            System.out.println("Dados de ocorrências inválidos.");
+        }
     }
 }

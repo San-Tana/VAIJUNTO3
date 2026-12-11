@@ -2488,7 +2488,10 @@ public class servicosServidor {
             cliente.StatusHistorico statusAtual =
                     passageiro.getStatusCorrida(id);
             
-            if (statusAtual == null) {
+            if (statusAtual == null
+                    || statusAtual ==
+                        cliente.StatusHistorico.CANCELADA_POR_PASSAGEIRO) {
+
                 passageiro.addCorrida(
                     id,
                     cliente.StatusHistorico.RESERVADA
@@ -2881,6 +2884,34 @@ public class servicosServidor {
             );
     
             return "ERRO|" + erros.FALHA_INTERNA;
+        }
+    }
+
+    public static java.util.List<
+            ServicoRegistroOcorrencias.DadosOcorrencia>
+            consultarOcorrencias(
+                    String usuario,
+                    String idGlobalUsuario) throws Exception {
+
+        cliente solicitante = obterClienteLocal(usuario);
+
+        if (solicitante == null) {
+            throw new IllegalArgumentException(
+                    "Usuario solicitante nao encontrado."
+            );
+        }
+
+        try (ServicoBlockchain blockchain = criarBlockchain();
+            ServicoRegistroOcorrencias servico =
+                    new ServicoRegistroOcorrencias(solicitante)) {
+
+            // Localiza a carteira do usuário na blockchain.
+            String enderecoUsuario =
+                    blockchain.consultarEnderecoPorIdGlobal(
+                            idGlobalUsuario
+                    );
+
+            return servico.consultarOcorrencias(enderecoUsuario);
         }
     }
 }

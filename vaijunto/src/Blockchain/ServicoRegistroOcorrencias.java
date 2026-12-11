@@ -39,6 +39,16 @@ public class ServicoRegistroOcorrencias implements AutoCloseable {
     private Web3j web3j;
     private RegistroOcorrencias contrato;
 
+    public record DadosOcorrencia(
+        BigInteger id,
+        String tipo,
+        String idCorrida,
+        String autor,
+        String usuarioRelacionado,
+        String descricao,
+        BigInteger horario
+    ) {}
+
     public ServicoRegistroOcorrencias(cliente autor)
             throws Exception {
 
@@ -160,6 +170,53 @@ public class ServicoRegistroOcorrencias implements AutoCloseable {
         }
 
         return recibo;
+    }
+
+    // Consulta as ocorrências relacionadas a uma carteira.
+    public java.util.List<DadosOcorrencia> consultarOcorrencias(
+            String enderecoUsuario) throws Exception {
+
+    if (enderecoUsuario == null
+            || !WalletUtils.isValidAddress(enderecoUsuario)) {
+
+            throw new IllegalArgumentException(
+                    "Endereco de usuario invalido."
+            );
+    }
+
+    java.util.List<DadosOcorrencia> ocorrencias =
+            new java.util.ArrayList<>();
+
+    BigInteger total = contrato.totalRegistros().send();
+
+    for (BigInteger id = BigInteger.ONE;
+            id.compareTo(total) <= 0;
+            id = id.add(BigInteger.ONE)) {
+
+            var registro = contrato.registros(id).send();
+
+            // Considera somente ocorrências sobre o usuário consultado.
+            if (!enderecoUsuario.equalsIgnoreCase(
+                    registro.getValue4())) {
+            continue;
+            }
+
+            String tipo = BigInteger.ZERO.equals(registro.getValue1())
+                    ? "DENUNCIA"
+                    : "AUSENCIA_ALEGADA";
+
+            ocorrencias.add(new DadosOcorrencia(
+                    id,
+                    tipo,
+                    registro.getValue2(),
+                    registro.getValue3(),
+                    registro.getValue4(),
+                    registro.getValue5(),
+                    registro.getValue6()
+            ));
+    }
+
+    return ocorrencias;
     }
 
     @Override
